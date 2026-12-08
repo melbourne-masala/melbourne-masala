@@ -1,0 +1,106 @@
+"""The event list lives in data/events.csv. Each row is one post.
+
+You approve a post by setting the `approved` column to `yes`.
+The robot fills in `posted`, `ig_media_id` and `posted_at` after posting."""
+import csv
+from dataclasses import dataclass, field, asdict, fields
+from datetime import date, datetime, timedelta
+
+from . import config
+
+COLUMNS = [
+    "id", "approved", "posted", "category", "title", "date", "time", "venue",
+    "price", "ticket_url", "details", "image_url", "source", "ig_media_id",
+    "posted_at",
+]
+
+
+@dataclass
+class Event:
+    id: str
+    approved: str = "no"
+    posted: str = ""
+    category: str = "other"
+    title: str = ""
+    date: str = ""          # YYYY-MM-DD
+    time: str = ""          # free text, e.g. "7:30 pm"
+    venue: str = ""
+    price: str = ""
+    ticket_url: str = ""
+    details: str = ""       # anything else worth saying (lineup, dress code...)
+    image_url: str = ""     # optional: your own public JPEG instead of the template
+    source: str = "manual"
+    ig_media_id: str = ""
+    posted_at: str = ""
+
+    @property
+    def is_approved(self) -> bool:
+        return self.approved.strip().lower() in {"yes", "y", "true", "1"}
+
+    @property
+    def is_posted(self) -> bool:
+        return self.posted.strip().lower() in {"yes", "y", "true", "1"}
+
+    @property
+    def event_date(self):
+        try:
+            return date.fromisoformat(self.date.strip())
+        except ValueError:
+            return None
+
+    def pretty_date(self) -> str:
+        d = self.event_date
+        return d.strftime("%a %-d %b %Y") if d else self.date.strip()
+
+
+def load_events(path=config.EVENTS_CSV):
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        known = {f.name for f in fields(Event)}
+        out = []
+        for row in reader:
+            clean = {k.strip(): (v or "").strip() for k, v in row.items() if k and k.strip() in known}
+            if not clean.get("id") and not clean.get("title"):
+                continue  # blank line
+            if not clean.get("id"):
+                clean["id"] = make_id(clean.get("title", ""), clean.get("date", ""))
+            out.append(Event(**clean))
+        return out
+
+
+def save_events(events, path=config.EVENTS_CSV):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS)
+        w.writeheader()
+        for e in events:
+            w.writerow(asdict(e))
+
+
+def make_id(title: str, day: str) -> str:
+    slug = "".join(c if c.isalnum() else "-" for c in title.lower())
+    slug = "-".join(p for p in slug.split("-") if p)[:40]
+    return f"{day or 'nodate'}-{slug or 'event'}"
+
+
+def today_melbourne() -> date:
+    return datetime.now(config.TZ).date()
+
+
+def ready_to_post(events, today=None):
+    """Approved, not yet posted, not in the past, within the posting window.
+    Undated posts (like the welcome post) go first, then soonest events."""
+    today = today or today_melbourne()
+    horizon = today + timedelta(days=config.POST_WINDOW_DAYS)
+    ready = []
+    for e in events:
+        if not e.is_approved or e.is_posted:
+            continue
+        d = e.event_date
+        if d is not None and (d < today or d > horizon):
+            continue
+        ready.append(e)
+    ready.sort(key=lambda e: (e.event_date is not None, e.event_date or today))
+    return ready

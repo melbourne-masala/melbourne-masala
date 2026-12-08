@@ -1,0 +1,3 @@
+id,approved,posted,category,title,date,time,venue,price,ticket_url,details,image_url,source,ig_media_id,posted_at
+welcome,yes,,welcome,Welcome to Melbourne Masala,,,,,,"Your desi guide to what's on in Melbourne: Indian concerts, comedy nights, temple festivals, cricket, AFL and more.",,manual,,
+example-delete-me,no,,temple,Example: Diwali celebration (delete this row),2026-12-20,6 pm,Example Temple Hall,Free entry,https://example.com,Replace this row with a real event. Change approved to yes when it is ready.,,example,,
