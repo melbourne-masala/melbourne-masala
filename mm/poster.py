@@ -253,7 +253,7 @@ def render_with_photo(e: Event, out_path: Path, photo, credit=None) -> Path:
     # Photo credit, small, top right of the panel.
     if credit and credit.get("name"):
         cf = _font("Poppins-Regular.ttf", 20)
-        text = f"Photo: {credit['name']} / Pexels"
+        text = f"Photo: {credit['name']} / {credit.get('site', 'Pixabay')}"
         tw = d.textlength(text, font=cf)
         d.text((W - MARGIN - tw, panel_top + 18), text, font=cf, fill="#D9C7B0")
 

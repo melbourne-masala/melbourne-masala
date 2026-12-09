@@ -1,10 +1,12 @@
 """Find a real Melbourne background photo for an event: the venue's own landmark
 when it is famous (Crown and the Yarra, MCG, Federation Square...), otherwise
 the nearest well-known Melbourne view. Only photos whose own description says
-Melbourne are used. Photos come free from Pexels; the photographer is credited."""
+Melbourne are used. Photos come free from Pixabay (or Pexels); the photographer
+is credited on the image and in the caption."""
 import io
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 
 import requests
 from PIL import Image
@@ -103,13 +105,63 @@ def _download(url):
     return Image.open(io.BytesIO(r.content)).convert("RGB")
 
 
+def _load_cache():
+    try:
+        return json.loads(config.PHOTO_CACHE_JSON.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def _save_cache(cache):
+    cutoff = datetime.now(timezone.utc) - timedelta(days=2)
+    cache = {k: v for k, v in cache.items()
+             if datetime.fromisoformat(v["at"]) > cutoff}
+    config.PHOTO_CACHE_JSON.write_text(json.dumps(cache, indent=1))
+
+
+def _pixabay(query):
+    r = requests.get("https://pixabay.com/api/", params={
+        "key": config.PIXABAY_API_KEY, "q": query[:100], "image_type": "photo",
+        "orientation": "vertical", "safesearch": "true", "per_page": 30,
+        "min_height": 1000}, timeout=30)
+    r.raise_for_status()
+    hits = r.json().get("hits", [])
+    if len(hits) < 5:  # few tall photos: allow wide ones too (they get cropped)
+        r = requests.get("https://pixabay.com/api/", params={
+            "key": config.PIXABAY_API_KEY, "q": query[:100], "image_type": "photo",
+            "safesearch": "true", "per_page": 30}, timeout=30)
+        r.raise_for_status()
+        seen = {h["id"] for h in hits}
+        hits += [h for h in r.json().get("hits", []) if h["id"] not in seen]
+    return [{"id": f"pb-{h['id']}", "name": h.get("user", ""), "site": "Pixabay",
+             "url": h.get("pageURL", ""), "alt": h.get("tags", ""),
+             "image": h.get("largeImageURL", "")} for h in hits]
+
+
 def _pexels(query):
     r = requests.get("https://api.pexels.com/v1/search",
                      headers={"Authorization": config.PEXELS_API_KEY},
                      params={"query": query, "orientation": "portrait", "per_page": 20,
                              "size": "large"}, timeout=30)
     r.raise_for_status()
-    return r.json().get("photos", [])
+    return [{"id": f"px-{p['id']}", "name": p.get("photographer", ""), "site": "Pexels",
+             "url": p.get("url", ""), "alt": p.get("alt", ""),
+             "image": p["src"].get("large2x") or p["src"].get("original", "")}
+            for p in r.json().get("photos", [])]
+
+
+def _search(query, cache):
+    """Photos from every photo site we have a key for, cached for 24 hours."""
+    hit = cache.get(query)
+    if hit and datetime.fromisoformat(hit["at"]) > datetime.now(timezone.utc) - timedelta(hours=24):
+        return hit["photos"]
+    photos = []
+    if config.PIXABAY_API_KEY:
+        photos += _pixabay(query)
+    if config.PEXELS_API_KEY:
+        photos += _pexels(query)
+    cache[query] = {"at": datetime.now(timezone.utc).isoformat(), "photos": photos}
+    return photos
 
 
 def background_for(e: Event):
@@ -121,16 +173,18 @@ def background_for(e: Event):
         except Exception as exc:
             print(f"  could not download your photo: {exc}", file=sys.stderr)
             return None, None
-    if not config.PEXELS_API_KEY:
+    if not (config.PIXABAY_API_KEY or config.PEXELS_API_KEY):
         return None, None
 
     used = _load_used()
+    cache = _load_cache()
     queries = [search_words(e)] + _fallbacks(e)
     for query in dict.fromkeys(queries):  # in order, no repeats
         try:
-            results = _pexels(query)
+            results = _search(query, cache)
         except Exception as exc:
-            print(f"  Pexels search failed for '{query}': {exc}", file=sys.stderr)
+            print(f"  photo search failed for '{query}': {exc}", file=sys.stderr)
+            _save_cache(cache)
             return None, None
         local = [p for p in results if is_melbourne(p)]
         fresh = [p for p in local if str(p["id"]) not in used] or local
@@ -139,12 +193,14 @@ def background_for(e: Event):
             continue
         p = fresh[0]
         try:
-            img = _download(p["src"].get("large2x") or p["src"]["original"])
+            img = _download(p["image"])
         except Exception as exc:
             print(f"  could not download photo: {exc}", file=sys.stderr)
             continue
         print(f"  background photo: '{query}' -> {p['url']}")
-        return img, {"id": str(p["id"]), "name": p.get("photographer", ""), "url": p.get("url", "")}
+        _save_cache(cache)
+        return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
+    _save_cache(cache)
     return None, None
 
 
@@ -152,7 +208,8 @@ def add_credit(caption: str, credit) -> str:
     """Put 'Photo: X on Pexels' just above the hashtags."""
     if not credit:
         return caption
-    line = f"📸 Photo: {credit['name']} on Pexels" if credit.get("name") else "📸 Photo via Pexels"
+    site = credit.get("site", "Pixabay")
+    line = f"📸 Photo: {credit['name']} on {site}" if credit.get("name") else f"📸 Photo via {site}"
     lines = caption.rstrip().split("\n")
     for i in range(len(lines) - 1, -1, -1):
         if lines[i].strip() and not lines[i].strip().startswith("#"):

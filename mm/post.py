@@ -128,6 +128,8 @@ def main():
         if credit:
             mark_used(credit["id"])  # don't reuse the same photo
             changed.append(config.USED_PHOTOS_JSON)
+        if config.PHOTO_CACHE_JSON.exists():
+            changed.append(config.PHOTO_CACHE_JSON)
         _commit_and_push(changed, f"Posted {e.id}")
         print(f"Posted! {result.get('permalink', '')}")
         _summary(f"Posted: {result.get('permalink') or result['id']}\n")
