@@ -33,6 +33,10 @@ SOURCES_CSV = ROOT / "data" / "sources.csv"
 SEEN_JSON = ROOT / "data" / "seen.json"
 IG_POSTS_PER_ACCOUNT = int(os.environ.get("IG_POSTS_PER_ACCOUNT", "12"))
 
+# Background photos (free from Pexels; key at pexels.com/api)
+PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
+USED_PHOTOS_JSON = ROOT / "data" / "used_photos.json"
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).

@@ -10,7 +10,7 @@ from . import config
 
 COLUMNS = [
     "id", "approved", "posted", "category", "title", "date", "time", "venue",
-    "price", "ticket_url", "details", "image_url", "source", "credit",
+    "price", "ticket_url", "details", "image_url", "photo", "source", "credit",
     "ig_media_id", "posted_at",
 ]
 
@@ -29,6 +29,7 @@ class Event:
     ticket_url: str = ""
     details: str = ""       # anything else worth saying (lineup, dress code...)
     image_url: str = ""     # optional: your own public JPEG instead of the template
+    photo: str = ""         # optional: background photo search words, or a link to your own photo
     source: str = "manual"
     credit: str = ""        # e.g. @organiser: shown as "Via @organiser" in the caption
     ig_media_id: str = ""

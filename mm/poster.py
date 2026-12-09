@@ -164,3 +164,108 @@ def render(e: Event, out_path: Path) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92, optimize=True)
     return out_path
+
+
+# --- Photo version ---------------------------------------------------------
+
+PANEL = (42, 6, 16)           # deep maroon behind the text
+SOFT_CREAM = "#FFF4E0"
+GOLD = "#F2A33A"              # labels on the dark panel
+
+
+def _cover(photo, w, h):
+    """Scale and centre-crop the photo to fill w x h."""
+    scale = max(w / photo.width, h / photo.height)
+    resized = photo.resize((max(w, round(photo.width * scale)), max(h, round(photo.height * scale))),
+                           Image.LANCZOS)
+    left = (resized.width - w) // 2
+    top = (resized.height - h) // 3  # keep a little more of the top (skylines, stages)
+    return resized.crop((left, top, left + w, top + h))
+
+
+def render_with_photo(e: Event, out_path: Path, photo, credit=None) -> Path:
+    label, accent = config.category_info(e.category)
+    img = _cover(photo, W, H).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    max_w = W - 2 * MARGIN
+    footer_top = H - 140
+
+    # Details: date and time share a line to leave more room for the photo.
+    when = " · ".join(x for x in [e.pretty_date(), e.time] if x)
+    rows = [(k, v) for k, v in [("WHEN", when), ("WHERE", e.venue), ("PRICE", e.price)] if v]
+    label_font = _font("Poppins-SemiBold.ttf", 24)
+    value_font = _font("Poppins-SemiBold.ttf", 38)
+    row_lines = [(k, _wrap(d, v, value_font, max_w)[:2]) for k, v in rows]
+    rows_h = sum(32 + len(ls) * 50 + 18 for _, ls in row_lines)
+    if not rows and e.details:
+        body_font = _font("Poppins-Regular.ttf", 36)
+        body = _wrap(d, e.details, body_font, max_w)[:4]
+        rows_h = len(body) * 50
+    fixed = 56 + 26 + 10 + 40 + rows_h + 36       # padding, divider and details
+    title_room = max(120, min(280, footer_top - 600 - fixed))
+    font, lines, line_h = _fit_title(d, e.title or "Melbourne Masala", max_w, title_room, max_lines=3)
+    panel_top = footer_top - (fixed + len(lines) * line_h)
+
+    # Dark panel over the lower part of the photo.
+    overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(overlay).rectangle([0, panel_top, W, footer_top], fill=PANEL + (226,))
+    img.alpha_composite(overlay)
+    d = ImageDraw.Draw(img)
+
+    # Header band.
+    d.rectangle([0, 0, W, 132], fill=MAROON)
+    _spaced(d, (MARGIN, 46), "MELBOURNE MASALA", _font("Poppins-SemiBold.ttf", 34), CREAM, 7)
+    hx, hy = W - MARGIN - 20, 66
+    for i in range(12):
+        a = math.radians(i * 30)
+        x, y = hx + 26 * math.cos(a), hy + 26 * math.sin(a)
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=SAFFRON)
+    d.ellipse([hx - 9, hy - 9, hx + 9, hy + 9], fill=SAFFRON)
+
+    # Category chip sits on the photo, just above the panel.
+    chip_font = _font("Poppins-SemiBold.ttf", 28)
+    chip_w = _spaced_width(d, label, chip_font, 4) + 56
+    cy = panel_top - 86
+    d.rounded_rectangle([MARGIN, cy, MARGIN + chip_w, cy + 62], radius=31, fill=accent)
+    _spaced(d, (MARGIN + 28, cy + 11), label, chip_font, _ink_on(accent), 4)
+
+    # Title and details on the panel.
+    y = panel_top + 56
+    for line in lines:
+        d.text((MARGIN, y), line, font=font, fill=SOFT_CREAM)
+        y += line_h
+    y += 26
+    d.rounded_rectangle([MARGIN, y, MARGIN + 120, y + 10], radius=5, fill=accent)
+    y += 50
+    if rows:
+        for key, v_lines in row_lines:
+            _spaced(d, (MARGIN, y), key, label_font, GOLD, 5)
+            y += 32
+            for vl in v_lines:
+                d.text((MARGIN, y), vl, font=value_font, fill=SOFT_CREAM)
+                y += 50
+            y += 18
+    elif e.details:
+        for bl in body:
+            d.text((MARGIN, y), bl, font=body_font, fill=SOFT_CREAM)
+            y += 50
+
+    # Photo credit, small, top right of the panel.
+    if credit and credit.get("name"):
+        cf = _font("Poppins-Regular.ttf", 20)
+        text = f"Photo: {credit['name']} / Pexels"
+        tw = d.textlength(text, font=cf)
+        d.text((W - MARGIN - tw, panel_top + 18), text, font=cf, fill="#D9C7B0")
+
+    # Footer band.
+    d.rectangle([0, footer_top, W, H], fill=accent)
+    ink = _ink_on(accent)
+    foot_font = _font("Poppins-SemiBold.ttf", 32)
+    note = "Follow for what's on" if e.category == "welcome" else "Tickets & details in caption"
+    d.text((MARGIN, footer_top + 50), note, font=foot_font, fill=ink)
+    handle_w = d.textlength(config.IG_HANDLE, font=foot_font)
+    d.text((W - MARGIN - handle_w, footer_top + 50), config.IG_HANDLE, font=foot_font, fill=ink)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out_path, "JPEG", quality=92, optimize=True)
+    return out_path

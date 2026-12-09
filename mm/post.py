@@ -16,7 +16,8 @@ from . import config
 from .captions import write_caption
 from .events import load_events, ready_to_post, save_events
 from .instagram import publish_photo
-from .poster import render
+from .photos import add_credit, background_for, mark_used
+from .poster import render, render_with_photo
 
 
 def _git(*args):
@@ -81,15 +82,21 @@ def main():
     for e in queue:
         print(f"\n=== {e.title} ({e.date or 'no date'}) ===")
         caption = write_caption(e)
-        print(caption)
+        credit = None
 
         if e.image_url:
             image_url, image_file = e.image_url, None
         else:
             rel = f"docs/posts/{e.id}.jpg"
-            image_file = render(e, config.ROOT / rel)
+            photo, credit = background_for(e)
+            if photo is not None:
+                image_file = render_with_photo(e, config.ROOT / rel, photo, credit)
+            else:
+                image_file = render(e, config.ROOT / rel)
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
+        caption = add_credit(caption, credit)
+        print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"
                  f"```\n{caption}\n```\n")
@@ -117,7 +124,11 @@ def main():
                 row.ig_media_id = result["id"]
                 row.posted_at = datetime.now(config.TZ).isoformat(timespec="minutes")
         save_events(latest)
-        _commit_and_push([config.EVENTS_CSV], f"Posted {e.id}")
+        changed = [config.EVENTS_CSV]
+        if credit:
+            mark_used(credit["id"])  # don't reuse the same photo
+            changed.append(config.USED_PHOTOS_JSON)
+        _commit_and_push(changed, f"Posted {e.id}")
         print(f"Posted! {result.get('permalink', '')}")
         _summary(f"Posted: {result.get('permalink') or result['id']}\n")
 
