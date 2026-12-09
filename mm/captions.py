@@ -23,9 +23,10 @@ ages or ticket status. If a fact is missing, leave it out.
   2. Two or three short sentences about the event.
   3. A details block, one item per line, only for facts provided:
      📅 date  ⏰ time  📍 venue  🎟️ price  🔗 ticket link (write the link exactly as given)
-  4. A short call to action (tag a friend, save this post, see you there).
-  5. One line: "Details can change, so check the official page before you go."
-  6. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
+  4. If a Credit is given, a line "Via <credit> 🙌" (exactly that credit).
+  5. A short call to action (tag a friend, save this post, see you there).
+  6. One line: "Details can change, so check the official page before you go."
+  7. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
 #Melbourne #DesiMelbourne.
 - Keep the whole caption under 1,500 characters.
 - Output the caption only, nothing before or after it."""
@@ -41,7 +42,7 @@ def _facts(e: Event) -> str:
     lines = [f"Category: {e.category}", f"Event: {e.title}"]
     for label, value in [("Date", e.pretty_date()), ("Time", e.time), ("Venue", e.venue),
                          ("Price", e.price), ("Ticket link", e.ticket_url),
-                         ("Other details", e.details)]:
+                         ("Other details", e.details), ("Credit", e.credit)]:
         if value:
             lines.append(f"{label}: {value}")
     return "\n".join(lines)
@@ -60,6 +61,8 @@ def template_caption(e: Event) -> str:
                          ("🎟️", e.price), ("🔗", e.ticket_url)]:
         if value:
             parts.append(f"{emoji} {value}")
+    if e.credit:
+        parts += ["", f"Via {e.credit} 🙌"]
     parts += ["", "Tag a friend you're taking! 👇",
               "Details can change, so check the official page before you go.", "",
               "#MelbourneMasala #Melbourne #DesiMelbourne #MelbourneEvents #WhatsOnMelbourne"]

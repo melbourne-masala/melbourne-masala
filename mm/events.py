@@ -10,8 +10,8 @@ from . import config
 
 COLUMNS = [
     "id", "approved", "posted", "category", "title", "date", "time", "venue",
-    "price", "ticket_url", "details", "image_url", "source", "ig_media_id",
-    "posted_at",
+    "price", "ticket_url", "details", "image_url", "source", "credit",
+    "ig_media_id", "posted_at",
 ]
 
 
@@ -30,6 +30,7 @@ class Event:
     details: str = ""       # anything else worth saying (lineup, dress code...)
     image_url: str = ""     # optional: your own public JPEG instead of the template
     source: str = "manual"
+    credit: str = ""        # e.g. @organiser: shown as "Via @organiser" in the caption
     ig_media_id: str = ""
     posted_at: str = ""
 
@@ -83,6 +84,25 @@ def make_id(title: str, day: str) -> str:
     slug = "".join(c if c.isalnum() else "-" for c in title.lower())
     slug = "-".join(p for p in slug.split("-") if p)[:40]
     return f"{day or 'nodate'}-{slug or 'event'}"
+
+
+def _norm(title: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
+
+
+def is_duplicate(new: Event, existing) -> bool:
+    """Same date and a very similar title = the same event from another source."""
+    from difflib import SequenceMatcher
+    a = _norm(new.title)
+    for e in existing:
+        if e.id == new.id:
+            return True
+        if e.date != new.date or not e.date:
+            continue
+        b = _norm(e.title)
+        if a and b and (a in b or b in a or SequenceMatcher(None, a, b).ratio() > 0.75):
+            return True
+    return False
 
 
 def today_melbourne() -> date:

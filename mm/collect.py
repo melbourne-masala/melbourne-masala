@@ -1,9 +1,11 @@
-"""Find upcoming Melbourne events on Ticketmaster and add them to
-data/events.csv with approved = no, ready for you to review.
+"""Find upcoming Melbourne events and add them to data/events.csv with
+approved = no, ready for you to review.
+
+Sources: Ticketmaster (search words in data/search_terms.csv) plus the
+Instagram accounts and websites listed in data/sources.csv.
 
     python -m mm.collect
-
-Search words and their categories live in data/search_terms.csv."""
+"""
 import csv
 import os
 import sys
@@ -13,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from . import config
-from .events import Event, load_events, save_events
+from .events import Event, is_duplicate, load_events, save_events
+from .sources import read_sources
 
 API = "https://app.ticketmaster.com/discovery/v2/events.json"
 MELBOURNE_LATLONG = "-37.8136,144.9631"
@@ -91,25 +94,33 @@ def fetch(keyword, category):
     return [e for e in (_to_event(ev, category) for ev in events) if e]
 
 
-def main():
+def ticketmaster_events(existing):
     if not config.TICKETMASTER_API_KEY:
-        sys.exit("TICKETMASTER_API_KEY is not set.")
-    existing = load_events()
-    seen_ids = {e.id for e in existing}
-    seen_names = {(e.title.lower(), e.date) for e in existing}
-
+        print("TICKETMASTER_API_KEY not set: skipping Ticketmaster.")
+        return []
     added = []
     for keyword, category in _terms():
         found = fetch(keyword, category)
-        print(f"'{keyword}': {len(found)} events")
+        print(f"Ticketmaster '{keyword}': {len(found)} events")
         for e in found:
-            key = (e.title.lower(), e.date)
-            if e.id in seen_ids or key in seen_names:
-                continue
-            seen_ids.add(e.id)
-            seen_names.add(key)
-            added.append(e)
+            if not is_duplicate(e, existing + added):
+                added.append(e)
         time.sleep(0.3)  # stay well under Ticketmaster's rate limit
+    return added
+
+
+def main():
+    existing = load_events()
+    added, problems = [], []
+
+    try:
+        added += ticketmaster_events(existing)
+    except Exception as exc:
+        problems.append(f"Ticketmaster: {exc}")
+
+    found, more_problems = read_sources(existing + added)
+    added += found
+    problems += more_problems
 
     if added:
         save_events(existing + added)
@@ -120,9 +131,14 @@ def main():
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"## {len(added)} new events waiting for your approval\n\n")
             for e in added:
-                f.write(f"- **{e.title}**: {e.pretty_date()}, {e.venue} ({e.category})\n")
+                via = f" via {e.credit}" if e.credit else ""
+                f.write(f"- **{e.title}**: {e.pretty_date()}, {e.venue} ({e.category}{via})\n")
             if added:
                 f.write("\nOpen `data/events.csv` and change `no` to `yes` for the ones to post.\n")
+            if problems:
+                f.write("\n### Sources that could not be read\n\n")
+                for p in problems:
+                    f.write(f"- {p}\n")
 
 
 if __name__ == "__main__":

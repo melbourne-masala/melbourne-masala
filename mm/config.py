@@ -26,6 +26,13 @@ CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5").strip()
 TICKETMASTER_API_KEY = os.environ.get("TICKETMASTER_API_KEY", "").strip()
 COLLECT_DAYS_AHEAD = int(os.environ.get("COLLECT_DAYS_AHEAD", "60"))
 
+# Reading other Instagram accounts (second Meta app, Facebook Login)
+FB_READ_TOKEN = os.environ.get("FB_READ_TOKEN", "").strip()
+IG_BUSINESS_ID = os.environ.get("IG_BUSINESS_ID", "").strip()
+SOURCES_CSV = ROOT / "data" / "sources.csv"
+SEEN_JSON = ROOT / "data" / "seen.json"
+IG_POSTS_PER_ACCOUNT = int(os.environ.get("IG_POSTS_PER_ACCOUNT", "12"))
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).
