@@ -18,10 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TICKETMASTER_API_KEY: ${{ secrets.TICKETMASTER_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      FB_READ_TOKEN: ${{ secrets.FB_READ_TOKEN }}
+      IG_BUSINESS_ID: ${{ secrets.IG_BUSINESS_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -36,6 +39,7 @@ jobs:
           git config user.name "melbourne-masala-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/events.csv
+          [ -f data/seen.json ] && git add data/seen.json
           if git diff --cached --quiet; then
             echo "No new events."
           else
