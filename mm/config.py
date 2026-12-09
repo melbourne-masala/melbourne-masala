@@ -38,6 +38,9 @@ PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
 PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 USED_PHOTOS_JSON = ROOT / "data" / "used_photos.json"
 PHOTO_CACHE_JSON = ROOT / "data" / "photo_cache.json"   # Pixabay asks for 24h caching
+# Photographer credit on the image and caption (Pixabay doesn't require it). Set the
+# GitHub variable SHOW_PHOTO_CREDIT to "no" to hide it.
+SHOW_PHOTO_CREDIT = os.environ.get("SHOW_PHOTO_CREDIT", "yes").strip().lower() not in ("no", "false", "0")
 
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))

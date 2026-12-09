@@ -90,12 +90,13 @@ def main():
             rel = f"docs/posts/{e.id}.jpg"
             photo, credit = background_for(e)
             if photo is not None:
-                image_file = render_with_photo(e, config.ROOT / rel, photo, credit)
+                image_file = render_with_photo(e, config.ROOT / rel, photo,
+                                               credit if config.SHOW_PHOTO_CREDIT else None)
             else:
                 image_file = render(e, config.ROOT / rel)
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
-        caption = add_credit(caption, credit)
+        caption = add_credit(caption, credit if config.SHOW_PHOTO_CREDIT else None)
         print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"

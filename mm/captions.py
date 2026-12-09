@@ -18,15 +18,15 @@ Strict rules:
 - Use ONLY the facts given. Never invent or guess dates, times, prices, venues, lineups, \
 ages or ticket status. If a fact is missing, leave it out.
 - Plain text only, no markdown, no asterisks.
+- Never mention or @-tag any other account, organiser, page or website as a source.
 - Structure:
   1. A hook line (one or two emoji max).
   2. Two or three short sentences about the event.
   3. A details block, one item per line, only for facts provided:
      📅 date  ⏰ time  📍 venue  🎟️ price  🔗 ticket link (write the link exactly as given)
-  4. If a Credit is given, a line "Via <credit> 🙌" (exactly that credit).
-  5. A short call to action (tag a friend, save this post, see you there).
-  6. One line: "Details can change, so check the official page before you go."
-  7. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
+  4. A short call to action (tag a friend, save this post, see you there).
+  5. One line: "Details can change, so check the official page before you go."
+  6. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
 #Melbourne #DesiMelbourne.
 - Keep the whole caption under 1,500 characters.
 - Output the caption only, nothing before or after it."""
@@ -38,11 +38,17 @@ WELCOME_SYSTEM_PROMPT = SYSTEM_PROMPT.replace(
     "the 'details can change' line.\n\nStrict rules:")
 
 
+def _public_link(url: str) -> str:
+    """Ticket links only: a link to someone's Instagram/Facebook post would reveal the source."""
+    u = (url or "").lower()
+    return "" if any(d in u for d in ("instagram.com", "facebook.com", "fb.me", "instagr.am")) else url
+
+
 def _facts(e: Event) -> str:
     lines = [f"Category: {e.category}", f"Event: {e.title}"]
     for label, value in [("Date", e.pretty_date()), ("Time", e.time), ("Venue", e.venue),
-                         ("Price", e.price), ("Ticket link", e.ticket_url),
-                         ("Other details", e.details), ("Credit", e.credit)]:
+                         ("Price", e.price), ("Ticket link", _public_link(e.ticket_url)),
+                         ("Other details", e.details)]:
         if value:
             lines.append(f"{label}: {value}")
     return "\n".join(lines)
@@ -58,11 +64,9 @@ def template_caption(e: Event) -> str:
     if e.details:
         parts += [e.details, ""]
     for emoji, value in [("📅", e.pretty_date()), ("⏰", e.time), ("📍", e.venue),
-                         ("🎟️", e.price), ("🔗", e.ticket_url)]:
+                         ("🎟️", e.price), ("🔗", _public_link(e.ticket_url))]:
         if value:
             parts.append(f"{emoji} {value}")
-    if e.credit:
-        parts += ["", f"Via {e.credit} 🙌"]
     parts += ["", "Tag a friend you're taking! 👇",
               "Details can change, so check the official page before you go.", "",
               "#MelbourneMasala #Melbourne #DesiMelbourne #MelbourneEvents #WhatsOnMelbourne"]
@@ -71,6 +75,14 @@ def template_caption(e: Event) -> str:
 
 def _tidy(text: str) -> str:
     text = text.strip().replace("**", "")
+    # No @-tags of other accounts: drop any line that mentions one.
+    own = config.IG_HANDLE.lower()
+    def foreign(line):
+        return any(m.lower().rstrip(".") != own
+                   for m in re.findall(r"(?<![\w/])@[A-Za-z0-9_.]+", line))
+    text = "\n".join(l for l in text.split("\n") if not foreign(l))
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
     # Instagram allows at most 30 hashtags; keep the first 30.
     tags = re.findall(r"#\w+", text)
     for extra in tags[30:]:
