@@ -31,7 +31,7 @@ def _commit_and_push(paths, message):
     if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=config.ROOT).returncode == 0:
         return
     _git("commit", "-m", message)
-    _git("pull", "--rebase", "--quiet")
+    _git("pull", "--rebase", "--autostash", "--quiet")
     _git("push", "--quiet")
 
 
@@ -117,7 +117,7 @@ def main():
 
         # Re-read the list first so edits you made while this ran are kept.
         if config.IN_GITHUB_ACTIONS:
-            _git("pull", "--rebase", "--quiet")
+            _git("pull", "--rebase", "--autostash", "--quiet")
         latest = load_events()
         for row in latest:
             if row.id == e.id:

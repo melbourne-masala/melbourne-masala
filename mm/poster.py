@@ -235,7 +235,8 @@ def render_with_photo(e: Event, out_path: Path, photo, credit=None) -> Path:
         d.text((MARGIN, y), line, font=font, fill=SOFT_CREAM)
         y += line_h
     y += 26
-    d.rounded_rectangle([MARGIN, y, MARGIN + 120, y + 10], radius=5, fill=accent)
+    divider = accent if _ink_on(accent) == MAROON else SAFFRON  # dark colours vanish on the panel
+    d.rounded_rectangle([MARGIN, y, MARGIN + 120, y + 10], radius=5, fill=divider)
     y += 50
     if rows:
         for key, v_lines in row_lines:
