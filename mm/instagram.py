@@ -49,13 +49,11 @@ def whoami():
     return _check(r)
 
 
-def publish_photo(image_url: str, caption: str, max_wait_s: int = 300) -> dict:
-    """Post one image. Returns {"id": media_id, "permalink": url}."""
+def _create_and_publish(params: dict, max_wait_s: int) -> dict:
+    """Create a media container, wait until Instagram has processed it, publish it."""
     user_id = get_user_id()
-
     r = requests.post(f"{_base()}/{user_id}/media",
-                      data={"image_url": image_url, "caption": caption,
-                            "access_token": _token()}, timeout=60)
+                      data={**params, "access_token": _token()}, timeout=120)
     container_id = _check(r)["id"]
 
     waited = 0
@@ -68,9 +66,9 @@ def publish_photo(image_url: str, caption: str, max_wait_s: int = 300) -> dict:
         if code == "FINISHED":
             break
         if code in {"ERROR", "EXPIRED"}:
-            raise InstagramError(f"Instagram could not process the image: {status.get('status', code)}")
+            raise InstagramError(f"Instagram could not process the media: {status.get('status', code)}")
         if waited >= max_wait_s:
-            raise InstagramError("Timed out waiting for Instagram to process the image.")
+            raise InstagramError("Timed out waiting for Instagram to process the media.")
         time.sleep(5)
         waited += 5
 
@@ -88,6 +86,27 @@ def publish_photo(image_url: str, caption: str, max_wait_s: int = 300) -> dict:
     except Exception:
         pass
     return {"id": media_id, "permalink": permalink}
+
+
+def publish_photo(image_url: str, caption: str, max_wait_s: int = 300) -> dict:
+    """Post one image to the feed. Returns {"id", "permalink"}."""
+    return _create_and_publish({"image_url": image_url, "caption": caption}, max_wait_s)
+
+
+def publish_reel(video_url: str, caption: str, cover_url: str = "", max_wait_s: int = 600) -> dict:
+    """Post a video with music as a Reel (also shown in the feed grid)."""
+    params = {"media_type": "REELS", "video_url": video_url, "caption": caption,
+              "share_to_feed": "true"}
+    if cover_url:
+        params["cover_url"] = cover_url
+    return _create_and_publish(params, max_wait_s)
+
+
+def publish_story(image_url: str = "", video_url: str = "", max_wait_s: int = 600) -> dict:
+    """Post an image or video Story (Stories carry no caption)."""
+    params = {"media_type": "STORIES"}
+    params["video_url" if video_url else "image_url"] = video_url or image_url
+    return _create_and_publish(params, max_wait_s)
 
 
 def refresh_token() -> dict:

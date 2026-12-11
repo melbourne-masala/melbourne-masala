@@ -42,6 +42,12 @@ PHOTO_CACHE_JSON = ROOT / "data" / "photo_cache.json"   # Pixabay asks for 24h c
 # GitHub variable SHOW_PHOTO_CREDIT to "no" to hide it.
 SHOW_PHOTO_CREDIT = os.environ.get("SHOW_PHOTO_CREDIT", "yes").strip().lower() not in ("no", "false", "0")
 
+# Reels with music and Stories
+# POST_AS_REEL: "auto" = a Reel with music when tracks are in assets/music, else a photo
+POST_AS_REEL = os.environ.get("POST_AS_REEL", "auto").strip().lower()
+POST_TO_STORY = os.environ.get("POST_TO_STORY", "yes").strip().lower() not in ("no", "false", "0")
+REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "12"))
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).

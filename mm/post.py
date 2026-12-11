@@ -15,9 +15,10 @@ import requests
 from . import config
 from .captions import write_caption
 from .events import load_events, ready_to_post, save_events
-from .instagram import publish_photo
+from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
 from .poster import render, render_with_photo
+from .video import make_reel, make_story_image, pick_music
 
 
 def _git(*args):
@@ -55,7 +56,26 @@ def _wait_until_public(url, timeout_s=120):
             pass
         time.sleep(5)
         waited += 5
-    raise RuntimeError(f"Image never became reachable at {url}. Is the repository public?")
+    raise RuntimeError(f"File never became reachable at {url}. Is the repository public?")
+
+
+def _video_urls(rel_path: str):
+    """Places Instagram can download the video from: jsDelivr (serves it as
+    video/mp4) first, then GitHub's raw link."""
+    urls = []
+    if config.IN_GITHUB_ACTIONS and config.GITHUB_REPOSITORY:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=config.ROOT,
+                             capture_output=True, text=True).stdout.strip()
+        if sha:
+            urls.append(f"https://cdn.jsdelivr.net/gh/{config.GITHUB_REPOSITORY}@{sha}/{rel_path}")
+    urls.append(_public_url(rel_path))
+    return urls
+
+
+def _wants_reel(e) -> bool:
+    if config.POST_AS_REEL in ("no", "false", "0", "image", "photo"):
+        return False
+    return pick_music(e.category, e.id) is not None
 
 
 def _summary(text):
@@ -83,6 +103,7 @@ def main():
         print(f"\n=== {e.title} ({e.date or 'no date'}) ===")
         caption = write_caption(e)
         credit = None
+        reel_file = story_file = None
 
         if e.image_url:
             image_url, image_file = e.image_url, None
@@ -96,24 +117,67 @@ def main():
                 image_file = render(e, config.ROOT / rel)
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
+
+            music = pick_music(e.category, e.id) if _wants_reel(e) else None
+            if music:
+                try:
+                    reel_file = make_reel(image_file, music, config.ROOT / f"docs/posts/{e.id}.mp4",
+                                          config.REEL_SECONDS)
+                    print(f"Reel: {reel_file} (music: {music.name})")
+                except Exception as exc:
+                    print(f"  could not make the Reel ({exc}); posting the photo instead",
+                          file=sys.stderr)
+            if config.POST_TO_STORY:
+                story_file = make_story_image(image_file, config.ROOT / f"docs/posts/{e.id}-story.jpg")
         caption = add_credit(caption, credit if config.SHOW_PHOTO_CREDIT else None)
         print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"
-                 f"```\n{caption}\n```\n")
+                 + (f"Reel with music: {music.name}\n\n" if reel_file else "Photo post\n\n")
+                 + f"```\n{caption}\n```\n")
         if args.dry_run:
             continue
 
         try:
-            if image_file:
-                _commit_and_push([image_file], f"Add post image for {e.id}")
+            files = [f for f in (image_file, reel_file, story_file) if f]
+            if files:
+                _commit_and_push(files, f"Add post files for {e.id}")
                 _wait_until_public(image_url)
-            result = publish_photo(image_url, caption)
+            result, video_url = None, None
+            if reel_file:
+                for url in _video_urls(f"docs/posts/{e.id}.mp4"):
+                    try:
+                        _wait_until_public(url, timeout_s=180)
+                        result = publish_reel(url, caption, cover_url=image_url)
+                        video_url = url
+                        print(f"Posted as a Reel from {url.split('/')[2]}")
+                        break
+                    except Exception as exc:
+                        print(f"  Reel from {url.split('/')[2]} failed: {exc}", file=sys.stderr)
+                        _summary(f"Reel attempt failed ({url.split('/')[2]}): {exc}\n")
+                if result is None:
+                    print("  posting the photo instead", file=sys.stderr)
+            if result is None:
+                result = publish_photo(image_url, caption)
         except Exception as exc:
             failures += 1
             print(f"FAILED: {exc}", file=sys.stderr)
             _summary(f"**Failed:** {exc}\n")
             continue
+
+        # The Story is a bonus: a failure here never stops the post.
+        if config.POST_TO_STORY and (video_url or story_file):
+            try:
+                if video_url:
+                    publish_story(video_url=video_url)
+                else:
+                    story_url = _public_url(f"docs/posts/{e.id}-story.jpg")
+                    publish_story(image_url=story_url)
+                print("Shared to Story.")
+                _summary("Shared to Story.\n")
+            except Exception as exc:
+                print(f"  Story failed: {exc}", file=sys.stderr)
+                _summary(f"Story failed (the post itself is fine): {exc}\n")
 
         # Re-read the list first so edits you made while this ran are kept.
         if config.IN_GITHUB_ACTIONS:
