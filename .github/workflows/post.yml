@@ -27,12 +27,16 @@ jobs:
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       IG_HANDLE: ${{ vars.IG_HANDLE || '@melbourne.masala' }}
       POSTS_PER_RUN: ${{ vars.POSTS_PER_RUN || '1' }}
+      POST_AS_REEL: ${{ vars.POST_AS_REEL || 'auto' }}
+      POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
+      SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'yes' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -52,8 +56,10 @@ jobs:
 
       - name: Save preview images
         if: ${{ inputs.dry_run }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: preview-images
-          path: docs/posts/*.jpg
+          path: |
+            docs/posts/*.jpg
+            docs/posts/*.mp4
           if-no-files-found: ignore
