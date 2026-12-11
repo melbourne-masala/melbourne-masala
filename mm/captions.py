@@ -109,3 +109,57 @@ def write_caption(e: Event) -> str:
     except Exception as exc:  # never let a caption problem block the post
         print(f"Claude caption failed ({exc}); using template.", file=sys.stderr)
     return template_caption(e)
+
+
+WEEKEND_PROMPT = f"""You write the caption for Melbourne Masala's ({config.IG_HANDLE}) weekly \
+"What's on in Melbourne this weekend" carousel post.
+
+Voice: warm, upbeat, community-minded, a touch of desi flavour, never spammy.
+
+Strict rules:
+- Use ONLY the facts given. Never invent dates, times, prices or venues.
+- Plain text only, no markdown, no asterisks.
+- Never mention or @-tag any other account, organiser, page or website.
+- Structure:
+  1. A hook line about the weekend (one or two emoji max).
+  2. One block per event, in the order given, numbered with keycap emoji (1️⃣ 2️⃣ ...):
+     the event name on its own line, then one line with day/date, time, venue and
+     price where given, separated by " · ".
+  3. A line inviting people to save the post and share it with friends.
+  4. One line: "Details can change, so check the official pages before you go."
+  5. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
+#Melbourne #DesiMelbourne #MelbourneWeekend.
+- Keep the whole caption under 2,000 characters.
+- Output the caption only."""
+
+
+def template_weekend_caption(events, date_text: str) -> str:
+    keys = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
+    parts = [f"Your Melbourne weekend sorted ✨ {date_text}", ""]
+    for k, e in zip(keys, events):
+        when = e.pretty_date() if not e.end_date else f"{e.pretty_date()} to {e.last_date.strftime('%a %-d %b')}"
+        parts += [f"{k} {e.title}", " · ".join(x for x in [when, e.time, e.venue, e.price] if x), ""]
+    parts += ["Save this post and share it with your weekend crew 👇",
+              "Details can change, so check the official pages before you go.", "",
+              "#MelbourneMasala #Melbourne #DesiMelbourne #MelbourneWeekend #WhatsOnMelbourne"]
+    return "\n".join(parts)
+
+
+def write_weekend_caption(events, date_text: str) -> str:
+    if not config.ANTHROPIC_API_KEY:
+        return template_weekend_caption(events, date_text)
+    facts = [f"Weekend: {date_text}", ""]
+    for i, e in enumerate(events, 1):
+        when = e.pretty_date() if not e.end_date else f"{e.pretty_date()} to {e.last_date.strftime('%a %-d %b %Y')}"
+        facts.append(f"{i}. {e.title} | {when} | {e.time or ''} | {e.venue or ''} | {e.price or ''}")
+    try:
+        import anthropic
+        msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+            model=config.CLAUDE_MODEL, max_tokens=1500, system=WEEKEND_PROMPT,
+            messages=[{"role": "user", "content": "Write the caption.\n\n" + "\n".join(facts)}])
+        text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+        if text.strip():
+            return _tidy(text)
+    except Exception as exc:
+        print(f"Claude caption failed ({exc}); using template.", file=sys.stderr)
+    return template_weekend_caption(events, date_text)

@@ -1,6 +1,7 @@
 """The event list lives in data/events.csv. Each row is one post.
 
-You approve a post by setting the `approved` column to `yes`.
+You approve a post by setting the `approved` column to `yes` (its own post and the
+weekend roundup) or `weekend` (only in the weekend roundup).
 The robot fills in `posted`, `ig_media_id` and `posted_at` after posting."""
 import csv
 from dataclasses import dataclass, field, asdict, fields
@@ -9,7 +10,7 @@ from datetime import date, datetime, timedelta
 from . import config
 
 COLUMNS = [
-    "id", "approved", "posted", "category", "title", "date", "time", "venue",
+    "id", "approved", "posted", "category", "title", "date", "end_date", "time", "venue",
     "price", "ticket_url", "details", "image_url", "photo", "source", "credit",
     "ig_media_id", "posted_at",
 ]
@@ -23,6 +24,7 @@ class Event:
     category: str = "other"
     title: str = ""
     date: str = ""          # YYYY-MM-DD
+    end_date: str = ""      # optional last day for multi-day events, YYYY-MM-DD
     time: str = ""          # free text, e.g. "7:30 pm"
     venue: str = ""
     price: str = ""
@@ -49,6 +51,18 @@ class Event:
             return date.fromisoformat(self.date.strip())
         except ValueError:
             return None
+
+    @property
+    def last_date(self):
+        try:
+            return date.fromisoformat(self.end_date.strip())
+        except ValueError:
+            return self.event_date
+
+    @property
+    def for_weekend(self) -> bool:
+        """approved = yes (single post + weekend roundup) or weekend (roundup only)."""
+        return self.is_approved or self.approved.strip().lower() == "weekend"
 
     def pretty_date(self) -> str:
         d = self.event_date

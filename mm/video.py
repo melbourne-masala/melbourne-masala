@@ -1,11 +1,10 @@
 """Turn a finished post image into:
-- a Reel: a 9:16 video with a slow zoom and a music track, and
+- a Reel: a 9:16 video with a slow zoom and soft music, and
 - a Story image: the post on a 9:16 background.
 
-Music comes from MP3/M4A files you put in assets/music/ (royalty-free tracks, e.g.
-from pixabay.com/music). Put tracks in a sub-folder named after a category
-(assets/music/temple/, assets/music/comedy/ ...) to match moods; otherwise any
-track in assets/music/ is used."""
+Music: by default a new soft instrumental is composed for every post (mm/music.py).
+If you add your own royalty-free tracks to assets/music/ (or a category sub-folder
+like assets/music/temple/), those are used instead."""
 import hashlib
 import shutil
 import subprocess
@@ -41,6 +40,19 @@ def pick_music(category: str, key: str):
         return None
     n = int(hashlib.sha1(key.encode()).hexdigest(), 16)
     return tracks[n % len(tracks)]
+
+
+def music_for(category: str, key: str, seconds: int, workdir: Path):
+    """(audio file, description): your own track if you added any, else a newly composed piece."""
+    own = pick_music(category, key)
+    if own:
+        return own, own.name
+    from .music import compose
+    out = workdir / f"{key}-music.wav"
+    info = compose(key, category, seconds, out)
+    desc = f"composed: raga {info['raga'].title()}, {info['instrument']}, {info['bpm']} bpm" \
+           + (", soft tabla" if info["tabla"] else "")
+    return out, desc
 
 
 def _tall_frame(post_jpg: Path, label: str | None = None, reel: bool = False) -> Image.Image:
@@ -89,4 +101,28 @@ def make_reel(post_jpg: Path, music: Path, out_mp4: Path, seconds: int = 12) -> 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(cmd, check=True)
     still.unlink(missing_ok=True)
+    return out_mp4
+
+
+def make_slideshow(slides, music: Path, out_mp4: Path, per_slide: float = 2.8) -> Path:
+    """A 9:16 Story video: each slide shown in turn, with music faded in and out."""
+    work = out_mp4.parent / (out_mp4.stem + "-frames")
+    work.mkdir(parents=True, exist_ok=True)
+    listing = []
+    for i, s in enumerate(slides):
+        f = work / f"{i:02d}.jpg"
+        _tall_frame(Path(s)).save(f, "JPEG", quality=92)
+        listing += [f"file '{f.name}'", f"duration {per_slide}"]
+    listing.append(f"file '{len(slides) - 1:02d}.jpg'")  # the last slide must be listed twice
+    (work / "list.txt").write_text("\n".join(listing) + "\n")
+    seconds = per_slide * len(slides)
+    af = f"afade=t=in:st=0:d=0.8,afade=t=out:st={seconds - 1.5}:d=1.5"
+    cmd = [_ffmpeg(), "-y", "-loglevel", "error",
+           "-f", "concat", "-safe", "0", "-i", str(work / "list.txt"), "-i", str(music),
+           "-vf", "fps=30,format=yuv420p", "-af", af, "-t", f"{seconds:.2f}",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+           "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+           "-movflags", "+faststart", "-shortest", str(out_mp4)]
+    subprocess.run(cmd, check=True)
+    shutil.rmtree(work, ignore_errors=True)
     return out_mp4

@@ -43,10 +43,13 @@ PHOTO_CACHE_JSON = ROOT / "data" / "photo_cache.json"   # Pixabay asks for 24h c
 SHOW_PHOTO_CREDIT = os.environ.get("SHOW_PHOTO_CREDIT", "yes").strip().lower() not in ("no", "false", "0")
 
 # Reels with music and Stories
-# POST_AS_REEL: "auto" = a Reel with music when tracks are in assets/music, else a photo
+# POST_AS_REEL: "auto" = every post is a Reel with soft music ("no" = photo posts)
 POST_AS_REEL = os.environ.get("POST_AS_REEL", "auto").strip().lower()
 POST_TO_STORY = os.environ.get("POST_TO_STORY", "yes").strip().lower() not in ("no", "false", "0")
 REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "12"))
+
+# Post look with a photo: "bold" (full photo, big headline) or "classic" (photo + panel)
+POST_STYLE = os.environ.get("POST_STYLE", "bold").strip().lower()
 
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))

@@ -49,13 +49,13 @@ def whoami():
     return _check(r)
 
 
-def _create_and_publish(params: dict, max_wait_s: int) -> dict:
-    """Create a media container, wait until Instagram has processed it, publish it."""
-    user_id = get_user_id()
-    r = requests.post(f"{_base()}/{user_id}/media",
+def _create(params: dict) -> str:
+    r = requests.post(f"{_base()}/{get_user_id()}/media",
                       data={**params, "access_token": _token()}, timeout=120)
-    container_id = _check(r)["id"]
+    return _check(r)["id"]
 
+
+def _wait(container_id: str, max_wait_s: int):
     waited = 0
     while True:
         r = requests.get(f"{_base()}/{container_id}",
@@ -64,7 +64,7 @@ def _create_and_publish(params: dict, max_wait_s: int) -> dict:
         status = _check(r)
         code = status.get("status_code")
         if code == "FINISHED":
-            break
+            return
         if code in {"ERROR", "EXPIRED"}:
             raise InstagramError(f"Instagram could not process the media: {status.get('status', code)}")
         if waited >= max_wait_s:
@@ -72,11 +72,12 @@ def _create_and_publish(params: dict, max_wait_s: int) -> dict:
         time.sleep(5)
         waited += 5
 
-    r = requests.post(f"{_base()}/{user_id}/media_publish",
+
+def _publish(container_id: str) -> dict:
+    r = requests.post(f"{_base()}/{get_user_id()}/media_publish",
                       data={"creation_id": container_id, "access_token": _token()},
                       timeout=60)
     media_id = _check(r)["id"]
-
     permalink = ""
     try:  # cosmetic; the post is already live
         r = requests.get(f"{_base()}/{media_id}",
@@ -86,6 +87,26 @@ def _create_and_publish(params: dict, max_wait_s: int) -> dict:
     except Exception:
         pass
     return {"id": media_id, "permalink": permalink}
+
+
+def _create_and_publish(params: dict, max_wait_s: int) -> dict:
+    """Create a media container, wait until Instagram has processed it, publish it."""
+    container_id = _create(params)
+    _wait(container_id, max_wait_s)
+    return _publish(container_id)
+
+
+def publish_carousel(image_urls, caption: str, max_wait_s: int = 300) -> dict:
+    """Post 2 to 10 images as one swipeable carousel."""
+    if not 2 <= len(image_urls) <= 10:
+        raise InstagramError("A carousel needs 2 to 10 images.")
+    children = []
+    for url in image_urls:
+        cid = _create({"image_url": url, "is_carousel_item": "true"})
+        _wait(cid, max_wait_s)
+        children.append(cid)
+    return _create_and_publish({"media_type": "CAROUSEL", "children": ",".join(children),
+                                "caption": caption}, max_wait_s)
 
 
 def publish_photo(image_url: str, caption: str, max_wait_s: int = 300) -> dict:

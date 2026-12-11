@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 
 import requests
 
@@ -17,8 +18,9 @@ from .captions import write_caption
 from .events import load_events, ready_to_post, save_events
 from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
+from .bold import render_event
 from .poster import render, render_with_photo
-from .video import make_reel, make_story_image, pick_music
+from .video import make_reel, make_story_image, music_for
 
 
 def _git(*args):
@@ -73,9 +75,7 @@ def _video_urls(rel_path: str):
 
 
 def _wants_reel(e) -> bool:
-    if config.POST_AS_REEL in ("no", "false", "0", "image", "photo"):
-        return False
-    return pick_music(e.category, e.id) is not None
+    return config.POST_AS_REEL not in ("no", "false", "0", "image", "photo")
 
 
 def _summary(text):
@@ -110,7 +110,10 @@ def main():
         else:
             rel = f"docs/posts/{e.id}.jpg"
             photo, credit = background_for(e)
-            if photo is not None:
+            if photo is not None and config.POST_STYLE != "classic":
+                image_file = render_event(e, config.ROOT / rel, photo,
+                                          credit if config.SHOW_PHOTO_CREDIT else None)
+            elif photo is not None:
                 image_file = render_with_photo(e, config.ROOT / rel, photo,
                                                credit if config.SHOW_PHOTO_CREDIT else None)
             else:
@@ -118,12 +121,14 @@ def main():
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
 
-            music = pick_music(e.category, e.id) if _wants_reel(e) else None
-            if music:
+            if _wants_reel(e):
                 try:
+                    import tempfile
+                    tmp = Path(tempfile.mkdtemp())
+                    music, music_label = music_for(e.category, e.id, config.REEL_SECONDS, tmp)
                     reel_file = make_reel(image_file, music, config.ROOT / f"docs/posts/{e.id}.mp4",
                                           config.REEL_SECONDS)
-                    print(f"Reel: {reel_file} (music: {music.name})")
+                    print(f"Reel: {reel_file} (music: {music_label})")
                 except Exception as exc:
                     print(f"  could not make the Reel ({exc}); posting the photo instead",
                           file=sys.stderr)
@@ -133,7 +138,7 @@ def main():
         print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"
-                 + (f"Reel with music: {music.name}\n\n" if reel_file else "Photo post\n\n")
+                 + (f"Reel with music ({music_label})\n\n" if reel_file else "Photo post\n\n")
                  + f"```\n{caption}\n```\n")
         if args.dry_run:
             continue
