@@ -207,12 +207,12 @@ def reel_lines(e: Event):
 
 
 FOLLOW_LINE = (f"👉 Follow {config.IG_HANDLE} for more desi events, deals and things to do "
-               "in Melbourne!")
+               "in Melbourne!\n📩 Want to advertise on Melbourne Masala? Reach out to us by DM!")
 
 
 def add_follow(caption: str) -> str:
     """Every caption invites people to follow the page, just above the hashtags."""
-    if config.IG_HANDLE.lower() in caption.lower() and "follow" in caption.lower():
+    if "advertise on melbourne masala" in caption.lower():
         return caption
     lines = caption.rstrip().split("\n")
     i = len(lines)

@@ -112,9 +112,10 @@ def main():
             photo, credit = background_for(e)
             if photo is not None and config.POST_STYLE == "festive":
                 from .festive import render_event as festive_event
+                # Deals: use the careful wording from the row's details, never generated hype.
+                why = ([e.details] if e.details else []) if e.category == "deal" else reel_lines(e)
                 image_file = festive_event(e, config.ROOT / rel, photo,
-                                           credit if config.SHOW_PHOTO_CREDIT else None,
-                                           why=reel_lines(e))
+                                           credit if config.SHOW_PHOTO_CREDIT else None, why=why)
             elif photo is not None and config.POST_STYLE != "classic":
                 image_file = render_event(e, config.ROOT / rel, photo,
                                           credit if config.SHOW_PHOTO_CREDIT else None)

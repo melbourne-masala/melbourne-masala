@@ -366,7 +366,7 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
     y = _headline(img, 236, "This Weekend's Picks", max_lines=1, start=96, max_h=120) + 26
     d = ImageDraw.Draw(img)
     n = len(events)
-    avail = H - 120 - y
+    avail = H - 170 - y
     row_h = min(118, int(avail / max(1, n)) - 12)
     tf, sf = sans(32 if row_h >= 100 else 28), serif(27 if row_h >= 100 else 24, 500)
     for e in events:
@@ -385,7 +385,9 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
         d.text((M + 146, y + row_h * 0.30), title, font=tf, fill=MAROON, anchor="lm")
         d.text((M + 146, y + row_h * 0.70), sub, font=sf, fill=INK, anchor="lm")
         y += row_h + 12
-    _ribbon(img, H - 70, "Swipe for the details", with_icon=False)
+    _ribbon(img, H - 110, "Swipe for the details", with_icon=False)
+    ImageDraw.Draw(img).text((W / 2, H - 36), FOLLOW, font=sans(30), fill=MAROON, anchor="mm",
+                             stroke_width=3, stroke_fill=PANEL)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path

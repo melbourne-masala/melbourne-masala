@@ -156,7 +156,7 @@ def render(e: Event, out_path: Path) -> Path:
     d.rectangle([0, footer_top, W, H], fill=accent)
     ink = _ink_on(accent)
     foot_font = _font("Poppins-SemiBold.ttf", 32)
-    note = "Follow for what's on" if e.category == "welcome" else "Tickets & details in caption"
+    note = "Follow us for more"
     d.text((MARGIN, footer_top + 50), note, font=foot_font, fill=ink)
     handle_w = d.textlength(config.IG_HANDLE, font=foot_font)
     d.text((W - MARGIN - handle_w, footer_top + 50), config.IG_HANDLE, font=foot_font, fill=ink)
@@ -262,7 +262,7 @@ def render_with_photo(e: Event, out_path: Path, photo, credit=None) -> Path:
     d.rectangle([0, footer_top, W, H], fill=accent)
     ink = _ink_on(accent)
     foot_font = _font("Poppins-SemiBold.ttf", 32)
-    note = "Follow for what's on" if e.category == "welcome" else "Tickets & details in caption"
+    note = "Follow us for more"
     d.text((MARGIN, footer_top + 50), note, font=foot_font, fill=ink)
     handle_w = d.textlength(config.IG_HANDLE, font=foot_font)
     d.text((W - MARGIN - handle_w, footer_top + 50), config.IG_HANDLE, font=foot_font, fill=ink)
