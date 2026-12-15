@@ -22,7 +22,7 @@ from PIL import Image
 
 from . import config
 from .bold import render_cover, render_event
-from .captions import write_weekend_caption
+from .captions import add_follow, write_weekend_caption
 from .events import Event, load_events, today_melbourne
 from .instagram import publish_carousel, publish_photo, publish_reel, publish_story
 from .photos import background_for, mark_used
@@ -30,7 +30,8 @@ from .post import _commit_and_push, _public_url, _summary, _video_urls, _wait_un
 from .poster import render
 from .video import make_slideshow, make_story_image, music_for
 
-MAX_EVENTS = 9
+# Instagram allows 10 slides: cover + picks list + 8 events (festive), or cover + 9 events.
+MAX_EVENTS = 8 if config.POST_STYLE == "festive" else 9
 POSTED_JSON = config.ROOT / "data" / "weekends.json"
 
 
@@ -52,7 +53,7 @@ def weekend_events(events, fri, sun, today=None):
     today = today or today_melbourne()
     start = max(today, fri)
     picked = [e for e in events
-              if e.for_weekend and e.event_date
+              if e.for_weekend and e.event_date and e.category != "deal"
               and e.event_date <= sun and (e.last_date or e.event_date) >= start]
     # Events that finish on the day the roundup goes out are least useful: they go last.
     picked.sort(key=lambda e: ((e.last_date or e.event_date) <= today, e.event_date, e.title.lower()))
@@ -154,15 +155,35 @@ def _slides_for(pics, label, folder):
     cover_e, cover_photo, cover_credit = pics[0]
     if cover_photo is None:
         sys.exit("The weekend roundup needs background photos: add the PIXABAY_API_KEY secret.")
-    slides.append(render_cover(label, folder / "00-cover.jpg", cover_photo,
-                               cover_credit if config.SHOW_PHOTO_CREDIT else None,
-                               count=len(pics) - 1))
+    show = (lambda c: c if config.SHOW_PHOTO_CREDIT else None)
+    events = [e for e, _, _ in pics[1:]]
+
+    if config.POST_STYLE == "festive":
+        from . import festive
+        from .captions import reel_lines
+        total = 2 + len(events)
+        slides.append(festive.render_cover(label, folder / "00-cover.jpg", cover_photo, events,
+                                           show(cover_credit), counter=f"1/{total}"))
+        slides.append(festive.render_list(folder / "01-picks.jpg", cover_photo, events,
+                                          counter=f"2/{total}"))
+        for i, (e, photo, credit) in enumerate(pics[1:], 1):
+            out = folder / f"{i + 1:02d}-{e.id[:40]}.jpg"
+            if photo is None:
+                slides.append(render(e, out))
+            else:
+                slides.append(festive.render_event(e, out, photo, show(credit), why=reel_lines(e),
+                                                   counter=f"{i + 2}/{total}"))
+            print(f"Slide {i + 2}: {e.title}")
+        return slides
+
+    slides.append(render_cover(label, folder / "00-cover.jpg", cover_photo, show(cover_credit),
+                               count=len(events)))
     for i, (e, photo, credit) in enumerate(pics[1:], 1):
         out = folder / f"{i:02d}-{e.id[:40]}.jpg"
         if photo is None:
             slides.append(render(e, out))
         else:
-            slides.append(render_event(e, out, photo, credit if config.SHOW_PHOTO_CREDIT else None))
+            slides.append(render_event(e, out, photo, show(credit)))
         print(f"Slide {i}: {e.title}")
     return slides
 
@@ -207,7 +228,7 @@ def main():
 
     # Photos: reuse saved ones unless we're redoing the whole roundup.
     pics = _photos(chosen, key, folder, reuse=not args.force)
-    caption = write_weekend_caption(chosen, label)
+    caption = add_follow(write_weekend_caption(chosen, label))
     reel_video = _make_reel(label, pics, folder, key) if (config.WEEKEND_REEL or args.reel_only) else None
 
     slides = []

@@ -204,3 +204,24 @@ def reel_lines(e: Event):
         parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", e.details) if p.strip()]
         return [_short(p) for p in parts[:2]]
     return ["Don't miss this one in Melbourne"]
+
+
+FOLLOW_LINE = (f"👉 Follow {config.IG_HANDLE} for more desi events, deals and things to do "
+               "in Melbourne!")
+
+
+def add_follow(caption: str) -> str:
+    """Every caption invites people to follow the page, just above the hashtags."""
+    if config.IG_HANDLE.lower() in caption.lower() and "follow" in caption.lower():
+        return caption
+    lines = caption.rstrip().split("\n")
+    i = len(lines)
+    while i > 0 and (not lines[i - 1].strip() or lines[i - 1].strip().startswith("#")):
+        i -= 1
+    head, tail = lines[:i], lines[i:]
+    while tail and not tail[0].strip():
+        tail = tail[1:]
+    out = "\n".join(head).rstrip() + "\n\n" + FOLLOW_LINE
+    if tail:
+        out += "\n\n" + "\n".join(tail)
+    return out[:2200]

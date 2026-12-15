@@ -52,8 +52,8 @@ WEEKEND_REEL = os.environ.get("WEEKEND_REEL", "no").strip().lower() in ("yes", "
 POST_TO_STORY = os.environ.get("POST_TO_STORY", "yes").strip().lower() not in ("no", "false", "0")
 REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "12"))
 
-# Post look with a photo: "bold" (full photo, big headline) or "classic" (photo + panel)
-POST_STYLE = os.environ.get("POST_STYLE", "bold").strip().lower()
+# Post look with a photo: "festive" (cream & maroon, default), "bold" or "classic"
+POST_STYLE = os.environ.get("POST_STYLE", "festive").strip().lower() or "festive"
 
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))

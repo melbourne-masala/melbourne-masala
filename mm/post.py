@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 
 from . import config
-from .captions import reel_lines, write_caption
+from .captions import add_follow, reel_lines, write_caption
 from .events import load_events, ready_to_post, save_events
 from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
@@ -110,7 +110,12 @@ def main():
         else:
             rel = f"docs/posts/{e.id}.jpg"
             photo, credit = background_for(e)
-            if photo is not None and config.POST_STYLE != "classic":
+            if photo is not None and config.POST_STYLE == "festive":
+                from .festive import render_event as festive_event
+                image_file = festive_event(e, config.ROOT / rel, photo,
+                                           credit if config.SHOW_PHOTO_CREDIT else None,
+                                           why=reel_lines(e))
+            elif photo is not None and config.POST_STYLE != "classic":
                 image_file = render_event(e, config.ROOT / rel, photo,
                                           credit if config.SHOW_PHOTO_CREDIT else None)
             elif photo is not None:
@@ -146,7 +151,7 @@ def main():
                           file=sys.stderr)
             if config.POST_TO_STORY:
                 story_file = make_story_image(image_file, config.ROOT / f"docs/posts/{e.id}-story.jpg")
-        caption = add_credit(caption, credit if config.SHOW_PHOTO_CREDIT else None)
+        caption = add_follow(add_credit(caption, credit if config.SHOW_PHOTO_CREDIT else None))
         print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"

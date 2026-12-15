@@ -139,6 +139,14 @@ def photo_fits(img, e: Event):
     return "UNKNOWN"
 
 
+def _vivid(img):
+    try:
+        from .festive import colourfulness
+        return colourfulness(img)
+    except Exception:
+        return 0.0
+
+
 def _download(url):
     r = requests.get(url, timeout=60)
     r.raise_for_status()
@@ -233,6 +241,7 @@ def background_for(e: Event):
         if not fresh:
             print(f"  no Melbourne photos for '{query}', trying the next search")
             continue
+        accepted = []
         for p in fresh[:3]:
             try:
                 img = _download(p["image"])
@@ -243,13 +252,16 @@ def background_for(e: Event):
             checks += 1
             # The event's own search may give the venue or a general view; the
             # fallback searches must give a general view (never another landmark).
-            ok = verdict in ("VENUE", "GENERAL") or (verdict == "UNKNOWN" and qi > 0)
-            if verdict == "UNKNOWN" and qi == 0:
-                ok = True
+            ok = verdict in ("VENUE", "GENERAL") or verdict == "UNKNOWN"
             print(f"  photo '{query}' -> {p['url']} [{verdict}]")
             if ok:
-                _save_cache(cache)
-                return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
+                accepted.append((verdict == "VENUE", _vivid(img), img, p))
+        if accepted:
+            # Prefer the venue itself, then the most colourful picture.
+            accepted.sort(key=lambda a: (a[0], a[1]), reverse=True)
+            _, _, img, p = accepted[0]
+            _save_cache(cache)
+            return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
     _save_cache(cache)
     return None, None
 
