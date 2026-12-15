@@ -32,7 +32,7 @@ jobs:
       POSTS_PER_RUN: ${{ vars.POSTS_PER_RUN || '1' }}
       POST_AS_REEL: ${{ vars.POST_AS_REEL || 'no' }}
       POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
-      SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'yes' }}
+      SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'no' }}
     steps:
       - uses: actions/checkout@v5
 

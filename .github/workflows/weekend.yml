@@ -42,7 +42,7 @@ jobs:
       IG_HANDLE: ${{ vars.IG_HANDLE || '@melbourne.masala' }}
       POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
       WEEKEND_REEL: ${{ vars.WEEKEND_REEL || 'no' }}
-      SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'yes' }}
+      SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'no' }}
     steps:
       - uses: actions/checkout@v5
 
