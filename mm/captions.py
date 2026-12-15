@@ -163,3 +163,44 @@ def write_weekend_caption(events, date_text: str) -> str:
     except Exception as exc:
         print(f"Claude caption failed ({exc}); using template.", file=sys.stderr)
     return template_weekend_caption(events, date_text)
+
+
+REEL_PROMPT = """Write two short lines of on-screen text for a Reel about this Melbourne event.
+
+Rules:
+- Each line at most 45 characters. Plain text, no emoji, no hashtags, no quotes.
+- Line 1: what the event is, in simple words.
+- Line 2: why it's worth going or who will love it.
+- Use ONLY the facts given; never invent performers, prices, times or features.
+  If there are few facts, keep the lines general (e.g. "A great night out in the city").
+- Never mention or tag any account, organiser or website.
+- Answer with exactly two lines and nothing else."""
+
+
+def _short(text, limit=46):
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0]
+    return cut.rstrip(",;:-") + "…"
+
+
+def reel_lines(e: Event):
+    """Two short lines describing the event, for the Reel's panel."""
+    if config.ANTHROPIC_API_KEY:
+        try:
+            import anthropic
+            msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+                model=config.CLAUDE_MODEL, max_tokens=120, system=REEL_PROMPT,
+                messages=[{"role": "user", "content": _facts(e)}])
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+            lines = [l.strip(" -•\"'") for l in text.strip().splitlines() if l.strip()]
+            lines = [_short(l) for l in lines if "@" not in l][:2]
+            if lines:
+                return lines
+        except Exception as exc:
+            print(f"Claude reel lines failed ({exc}); using the details.", file=sys.stderr)
+    if e.details:
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", e.details) if p.strip()]
+        return [_short(p) for p in parts[:2]]
+    return ["Don't miss this one in Melbourne"]

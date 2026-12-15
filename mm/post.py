@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 
 from . import config
-from .captions import write_caption
+from .captions import reel_lines, write_caption
 from .events import load_events, ready_to_post, save_events
 from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
@@ -101,7 +101,7 @@ def main():
     failures = 0
     for e in queue:
         print(f"\n=== {e.title} ({e.date or 'no date'}) ===")
-        caption = write_caption(e)
+        caption = e.caption.replace("\\n", "\n").strip() if e.caption else write_caption(e)
         credit = None
         reel_file = story_file = None
 
@@ -121,13 +121,25 @@ def main():
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
 
-            if _wants_reel(e):
+            if _wants_reel(e) and e.format.strip().lower() != "photo":
                 try:
                     import tempfile
                     tmp = Path(tempfile.mkdtemp())
-                    music, music_label = music_for(e.category, e.id, config.REEL_SECONDS, tmp)
-                    reel_file = make_reel(image_file, music, config.ROOT / f"docs/posts/{e.id}.mp4",
-                                          config.REEL_SECONDS)
+                    out_mp4 = config.ROOT / f"docs/posts/{e.id}.mp4"
+                    if photo is not None:
+                        # Animated Reel describing the event (photo, headline, why go, when/where/price)
+                        from .reel import event_reel
+                        labels = []
+
+                        def _music(seconds):
+                            path, label = music_for(e.category, e.id, int(seconds) + 1, tmp)
+                            labels.append(label)
+                            return path
+                        reel_file = event_reel(e, photo, reel_lines(e), _music, out_mp4)
+                        music_label = labels[0] if labels else "music"
+                    else:
+                        music, music_label = music_for(e.category, e.id, config.REEL_SECONDS, tmp)
+                        reel_file = make_reel(image_file, music, out_mp4, config.REEL_SECONDS)
                     print(f"Reel: {reel_file} (music: {music_label})")
                 except Exception as exc:
                     print(f"  could not make the Reel ({exc}); posting the photo instead",

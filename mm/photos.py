@@ -18,15 +18,15 @@ from .events import Event
 # can't be found, these well-known Melbourne views are used, by category.
 FALLBACK_QUERIES = {
     "indian_music": ["Melbourne city night lights", "Melbourne skyline night"],
-    "comedy": ["Melbourne laneway night", "Melbourne city night lights"],
+    "comedy": ["Melbourne city night lights", "Melbourne skyline night"],
     "temple": ["Melbourne skyline sunset", "Melbourne city"],
-    "festival": ["Federation Square Melbourne", "Melbourne city night lights"],
+    "festival": ["Melbourne city night lights", "Melbourne skyline night"],
     "cricket": ["Melbourne Cricket Ground", "MCG Melbourne"],
-    "afl": ["Melbourne Cricket Ground", "Marvel Stadium Melbourne"],
+    "afl": ["Melbourne Cricket Ground", "MCG Melbourne"],
     "welcome": ["Melbourne skyline", "Yarra River Melbourne"],
     "other": ["Melbourne skyline night", "Yarra River Melbourne"],
 }
-ALWAYS = ["Melbourne skyline", "Yarra River Melbourne", "Flinders Street Station Melbourne"]
+ALWAYS = ["Melbourne skyline", "Yarra River Melbourne", "Melbourne city skyline night"]
 
 # A photo only counts if its description mentions one of these.
 MELBOURNE_WORDS = [
@@ -97,6 +97,46 @@ def is_melbourne(p) -> bool:
     """Trust a photo only if its own description or page name says Melbourne."""
     text = f"{p.get('alt', '')} {p.get('url', '')}".lower().replace("-", " ")
     return any(w in text for w in MELBOURNE_WORDS)
+
+
+CHECK_PROMPT = """You are choosing a background photo for an Instagram post about an event.
+
+Event: {title}
+Venue: {venue}
+
+Look at the photo and answer with exactly one word:
+- VENUE: it shows this venue, or the area right around it.
+- GENERAL: a general Melbourne view (skyline, Yarra River, city streets at night)
+  where no other specific attraction is the main subject.
+- WRONG: it mainly shows a different specific place or landmark (for example a
+  different building, Luna Park, a different museum or stadium), or it is not Melbourne,
+  or it would mislead people about where the event is."""
+
+
+def photo_fits(img, e: Event):
+    """Ask Claude to look at the photo. Returns 'VENUE', 'GENERAL', 'WRONG',
+    or 'UNKNOWN' when Claude can't be asked (then the text checks alone decide)."""
+    if not config.ANTHROPIC_API_KEY:
+        return "UNKNOWN"
+    try:
+        import anthropic, base64
+        small = img.copy()
+        small.thumbnail((768, 768))
+        buf = io.BytesIO()
+        small.save(buf, "JPEG", quality=85)
+        msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+            model=config.CLAUDE_MODEL, max_tokens=5,
+            messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.standard_b64encode(buf.getvalue()).decode()}},
+                {"type": "text", "text": CHECK_PROMPT.format(title=e.title, venue=e.venue or "Melbourne")}]}])
+        word = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip().upper()
+        for w in ("VENUE", "GENERAL", "WRONG"):
+            if w in word:
+                return w
+    except Exception as exc:
+        print(f"  photo check failed ({exc})", file=sys.stderr)
+    return "UNKNOWN"
 
 
 def _download(url):
@@ -178,8 +218,10 @@ def background_for(e: Event):
 
     used = _load_used()
     cache = _load_cache()
-    queries = [search_words(e)] + _fallbacks(e)
-    for query in dict.fromkeys(queries):  # in order, no repeats
+    first = search_words(e)
+    queries = list(dict.fromkeys([first] + _fallbacks(e)))   # in order, no repeats
+    checks = 0
+    for qi, query in enumerate(queries):
         try:
             results = _search(query, cache)
         except Exception as exc:
@@ -187,19 +229,27 @@ def background_for(e: Event):
             _save_cache(cache)
             return None, None
         local = [p for p in results if is_melbourne(p)]
-        fresh = [p for p in local if str(p["id"]) not in used] or local
+        fresh = [p for p in local if p["id"] not in used] or local
         if not fresh:
             print(f"  no Melbourne photos for '{query}', trying the next search")
             continue
-        p = fresh[0]
-        try:
-            img = _download(p["image"])
-        except Exception as exc:
-            print(f"  could not download photo: {exc}", file=sys.stderr)
-            continue
-        print(f"  background photo: '{query}' -> {p['url']}")
-        _save_cache(cache)
-        return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
+        for p in fresh[:3]:
+            try:
+                img = _download(p["image"])
+            except Exception as exc:
+                print(f"  could not download photo: {exc}", file=sys.stderr)
+                continue
+            verdict = photo_fits(img, e) if checks < 8 else "UNKNOWN"
+            checks += 1
+            # The event's own search may give the venue or a general view; the
+            # fallback searches must give a general view (never another landmark).
+            ok = verdict in ("VENUE", "GENERAL") or (verdict == "UNKNOWN" and qi > 0)
+            if verdict == "UNKNOWN" and qi == 0:
+                ok = True
+            print(f"  photo '{query}' -> {p['url']} [{verdict}]")
+            if ok:
+                _save_cache(cache)
+                return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
     _save_cache(cache)
     return None, None
 

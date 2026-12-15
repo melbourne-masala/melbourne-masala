@@ -11,7 +11,7 @@ from . import config
 
 COLUMNS = [
     "id", "approved", "posted", "category", "title", "date", "end_date", "time", "venue",
-    "price", "ticket_url", "details", "image_url", "photo", "source", "credit",
+    "price", "ticket_url", "details", "image_url", "photo", "format", "caption", "source", "credit",
     "ig_media_id", "posted_at",
 ]
 
@@ -32,6 +32,8 @@ class Event:
     details: str = ""       # anything else worth saying (lineup, dress code...)
     image_url: str = ""     # optional: your own public JPEG instead of the template
     photo: str = ""         # optional: background photo search words, or a link to your own photo
+    format: str = ""        # optional: "photo" = photo post + photo Story, no Reel/music
+    caption: str = ""       # optional: your own caption, used word for word
     source: str = "manual"
     credit: str = ""        # e.g. @organiser: shown as "Via @organiser" in the caption
     ig_media_id: str = ""
@@ -133,8 +135,8 @@ def ready_to_post(events, today=None):
     for e in events:
         if not e.is_approved or e.is_posted:
             continue
-        d = e.event_date
-        if d is not None and (d < today or d > horizon):
+        d, last = e.event_date, e.last_date
+        if d is not None and ((last or d) < today or d > horizon):
             continue
         ready.append(e)
     ready.sort(key=lambda e: (e.event_date is not None, e.event_date or today))

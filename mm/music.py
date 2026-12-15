@@ -1,6 +1,7 @@
-"""Compose a short, soft Indian-style instrumental for each post: a tanpura drone,
-a gentle pad, and a bansuri (flute), santoor or sitar-like melody in a raga,
-with optional soft tabla. Every post gets a different piece: the event id picks
+"""Compose a short, soft Indian-style instrumental for each post: a tanpura drone
+and a sitar, santoor or harp melody in a raga, with optional soft tabla. The
+strings are physically modelled (Karplus-Strong), so they sound plucked rather
+than electronic. Every post gets a different piece: the event id picks
 the raga, key, tempo, instrument and melody. The music is generated here, so it
 is original and free of copyright claims."""
 import hashlib
@@ -23,14 +24,14 @@ RAGAS = {  # semitones above Sa
 
 # Mood by category: (ragas, instruments, tempo range in bpm, tabla chance)
 MOODS = {
-    "temple": (["yaman", "bhupali", "bhairavi", "durga"], ["flute", "santoor"], (58, 72), 0.0),
-    "indian_music": (["desh", "kafi", "yaman", "khamaj"], ["sitar", "santoor", "flute"], (72, 92), 0.8),
+    "temple": (["yaman", "bhupali", "bhairavi", "durga"], ["santoor", "harp"], (58, 72), 0.0),
+    "indian_music": (["desh", "kafi", "yaman", "khamaj"], ["sitar", "santoor", "harp"], (72, 92), 0.8),
     "festival": (["desh", "khamaj", "durga", "bhupali"], ["santoor", "sitar"], (80, 98), 0.9),
     "comedy": (["bhupali", "durga", "khamaj"], ["santoor", "sitar"], (88, 104), 0.8),
     "cricket": (["desh", "durga", "khamaj"], ["sitar", "santoor"], (92, 108), 1.0),
     "afl": (["desh", "durga", "khamaj"], ["sitar", "santoor"], (92, 108), 1.0),
-    "welcome": (["yaman", "desh", "bhupali"], ["flute", "santoor"], (70, 84), 0.5),
-    "other": (["yaman", "bhupali", "desh", "kafi", "khamaj"], ["flute", "santoor", "sitar"], (68, 92), 0.6),
+    "welcome": (["yaman", "desh", "bhupali"], ["santoor", "harp"], (70, 84), 0.5),
+    "other": (["yaman", "bhupali", "desh", "kafi", "khamaj"], ["santoor", "sitar", "harp"], (68, 92), 0.6),
 }
 
 
@@ -61,45 +62,67 @@ def _place(buf, sound, at):
     buf[i:j] += sound[: j - i]
 
 
-def _tanpura_pluck(f, dur=4.5):
-    """Rich, buzzy drone pluck: upper harmonics bloom late (the 'jawari' shimmer)."""
-    t = _t(dur)
-    s = np.zeros_like(t)
-    for k in range(1, 16):
-        if f * k > 6000:
-            break
-        bloom = 0.02 + 0.06 * k          # higher partials swell in later
-        decay = 3.2 / (1 + 0.12 * k)
-        env = (1 - np.exp(-t / bloom)) * np.exp(-t / decay)
-        s += (1 / k ** 0.8) * env * np.sin(2 * np.pi * f * k * t + k)
-    return s * _env(len(t), 0.004)
+def _string(f, dur, g=0.996, bright=1.0, rng=None, os_=2):
+    """Karplus-Strong plucked string: a burst of noise circulating in a delay line
+    with gentle damping. Sounds like a real plucked string, not a tone.
+    Runs at 2x the sample rate for better tuning, then averages back down."""
+    rng = rng or np.random.default_rng(0)
+    sr = SR * os_
+    n_len = int(dur * sr)
+    period = sr / f
+    N = max(2, int(period))
+    frac = period - N                       # fractional part, via a 1st-order allpass-ish blend
+    out = np.zeros(n_len + N + 2)
+    burst = rng.uniform(-1, 1, N + 1)
+    if bright < 1:                           # softer excitation = mellower tone
+        k = max(1, int((1 - bright) * 12))
+        burst = np.convolve(burst, np.ones(k) / k, mode="same")
+    burst -= burst.mean()
+    out[: N + 1] = burst
+    a = 0.5 * (1 - frac)
+    b = 0.5 * (1 + frac) if frac else 0.5
+    # y[n] = g * (a*y[n-N] + b*y[n-N-1]) computed one period at a time (vectorised)
+    start = N + 1
+    while start < len(out):
+        end = min(len(out), start + N)
+        out[start:end] = g * (b * out[start - N:end - N] + a * out[start - N - 1:end - N - 1])
+        start = end
+    y = out[N + 1: N + 1 + n_len]
+    y = y[: len(y) // os_ * os_].reshape(-1, os_).mean(axis=1)
+    return y * _env(len(y), 0.002)
 
 
-def _pluck(f, dur, bright=1.0, decay=1.2, detune=0.0, bend=0.0):
-    """Struck or plucked string (santoor, sitar). bend = start a little sharp and slide."""
-    t = _t(dur + decay * 1.5)
-    freq = f * (1 + bend * np.exp(-t / 0.08))
-    phase = 2 * np.pi * np.cumsum(freq) / SR
-    s = np.zeros_like(t)
-    for k in range(1, 10):
-        amp = (bright ** (k - 1)) / k
-        d = decay / (1 + 0.35 * (k - 1))
-        s += amp * np.exp(-t / d) * np.sin(k * phase)
-        if detune:
-            s += 0.6 * amp * np.exp(-t / d) * np.sin(k * phase * (1 + detune))
-    return s * _env(len(t), 0.003)
+def _buzz(y, amount):
+    """Soft saturation: the 'jawari' buzz of sitar and tanpura bridges."""
+    peak = np.max(np.abs(y)) or 1
+    return np.tanh(amount * y / peak) / np.tanh(amount) * peak
 
 
-def _flute(f, dur, rng):
-    """Breathy bansuri tone with gentle vibrato and soft attack."""
-    t = _t(dur + 0.25)
-    vib = 1 + 0.006 * np.sin(2 * np.pi * 5.2 * t) * np.clip(t / 0.4, 0, 1)
-    phase = 2 * np.pi * np.cumsum(f * vib) / SR
-    s = np.sin(phase) + 0.18 * np.sin(2 * phase) + 0.06 * np.sin(3 * phase)
-    noise = rng.standard_normal(len(t))
-    noise = np.convolve(noise, np.ones(24) / 24, mode="same")  # soften the breath
-    s = s + 0.05 * noise
-    return s * _env(len(t), 0.09, release_from=dur, release=0.22)
+def _tanpura_pluck(f, rng, dur=5.0):
+    """Long, buzzy drone string."""
+    y = _string(f, dur, g=0.9992, bright=0.3, rng=rng)
+    return _buzz(y, 1.25)
+
+
+def _sitar(f, dur, rng):
+    y = _string(f, dur + 1.6, g=0.9985, bright=0.6, rng=rng)
+    y = _buzz(y, 1.8)
+    ring = 0.18 * _string(f * 2, dur + 1.2, g=0.998, bright=0.5, rng=rng)  # sympathetic ring
+    y[: len(ring)] += ring
+    return y
+
+
+def _santoor(f, dur, rng):
+    """Hammered pair of strings, slightly detuned, for that shimmering santoor sound."""
+    a = _string(f, dur + 1.4, g=0.9975, bright=0.45, rng=rng)
+    b = _string(f * 1.0035, dur + 1.4, g=0.9975, bright=0.45, rng=rng)
+    n = min(len(a), len(b))
+    return a[:n] + 0.8 * b[:n]
+
+
+def _harp(f, dur, rng):
+    """Soft swarmandal / harp pluck."""
+    return _string(f, dur + 1.8, g=0.999, bright=0.35, rng=rng)
 
 
 def _tabla(kind, rng):
@@ -154,7 +177,6 @@ def compose(key: str, category: str, seconds: float, out_wav: Path) -> dict:
     drone = np.zeros(n)
     melody = np.zeros(n)
     perc = np.zeros(n)
-    pad = np.zeros(n)
 
     # Tanpura cycle: Pa, Sa', Sa', Sa (Ma instead of Pa for ragas without Pa)
     first = sa * (2 ** (5 / 12) if 7 not in RAGAS[raga] else 2 ** (7 / 12)) / 2
@@ -162,16 +184,9 @@ def compose(key: str, category: str, seconds: float, out_wav: Path) -> dict:
     step = 1.15 + rng.random() * 0.3
     t0, i = 0.0, 0
     while t0 < total:
-        _place(drone, _tanpura_pluck(cycle[i % 4]), t0)
+        _place(drone, _tanpura_pluck(cycle[i % 4], rng), t0)
         t0 += step
         i += 1
-
-    # Pad: Sa and Pa (or Ma), slow swell
-    t = _t(total)
-    fifth = sa * (2 ** (7 / 12) if 7 in RAGAS[raga] else 2 ** (5 / 12))
-    for f, a in ((sa, 1.0), (fifth, 0.6), (sa * 2, 0.35)):
-        pad += a * (np.sin(2 * np.pi * f * t) + 0.2 * np.sin(4 * np.pi * f * t))
-    pad *= np.clip(t / 2.5, 0, 1)
 
     # Melody: phrases that wander through the raga and come home to Sa or Pa
     scale = RAGAS[raga]
@@ -187,19 +202,19 @@ def compose(key: str, category: str, seconds: float, out_wav: Path) -> dict:
                 idx = home[int(rng.integers(len(home)))]
             else:
                 idx = int(np.clip(idx + rng.choice([-2, -1, -1, 1, 1, 2]), 0, len(notes) - 1))
-            dur = beat * float(rng.choice([0.5, 1, 1, 1.5, 2] if inst == "flute" else [0.5, 0.5, 1, 1]))
+            dur = beat * float(rng.choice([0.5, 0.5, 1, 1, 1.5]))
             if k == length - 1:
                 dur = beat * 2
             f = notes[idx]
-            if inst == "flute":
-                sound = _flute(f, dur * 0.95, rng)
+            if inst == "sitar":
+                sound = _sitar(f, dur, rng)
             elif inst == "santoor":
-                sound = _pluck(f, dur, bright=0.55, decay=0.9, detune=0.0025)
-            else:  # sitar-like: brighter, with a little slide into the note
-                sound = _pluck(f, dur, bright=0.7, decay=1.1, bend=0.02 * rng.random())
+                sound = _santoor(f, dur, rng)
+                if rng.random() < 0.25:      # santoor tremolo: a quick repeated strike
+                    _place(melody, 0.45 * _santoor(f, dur, rng), at + beat / 4)
+            else:
+                sound = _harp(f, dur, rng)
             _place(melody, sound, at)
-            if inst == "santoor" and rng.random() < 0.3:  # santoor tremolo echo
-                _place(melody, 0.5 * _pluck(f, dur, bright=0.5, decay=0.6), at + beat / 4)
             at += dur
         at += beat * float(rng.choice([1, 1.5, 2]))
 
@@ -216,11 +231,11 @@ def compose(key: str, category: str, seconds: float, out_wav: Path) -> dict:
         peak = np.max(np.abs(x)) or 1
         return x / peak
 
-    dry = (0.32 * norm(drone) + 0.10 * norm(pad) + 0.55 * norm(melody)
-           + (0.22 * norm(perc) if use_tabla else 0))
-    dry = _lowpass(dry, 7000)
-    left = dry + 0.35 * _reverb(dry, rng)
-    right = dry + 0.35 * _reverb(dry, rng)
+    dry = (0.20 * norm(drone) + 0.66 * norm(melody)
+           + (0.16 * norm(perc) if use_tabla else 0))
+    dry = _lowpass(dry, 4200)
+    left = dry + 0.45 * _reverb(dry, rng)
+    right = dry + 0.45 * _reverb(dry, rng)
     stereo = np.stack([left, right], axis=1)[: int(seconds * SR)]
 
     # Fade in/out, then gentle level: peaks at -3 dB, soft-limited

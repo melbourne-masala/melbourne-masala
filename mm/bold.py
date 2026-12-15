@@ -128,6 +128,12 @@ def render_event(e: Event, out_path: Path, photo, credit=None) -> Path:
 
     y = HEADER + 60
     layer = _Text()
+    badge = None
+    if e.category == "deal":  # a saffron "DEAL ALERT" tag above the date
+        bf = _anton(44)
+        bw = probe.textlength("DEAL ALERT", font=bf) + 44
+        badge = (M, y, M + bw, y + 70, bf)
+        y += 112
     dl = date_line(e)
     if dl:
         y = layer.line(M, y, dl, date_font, GOLD, gap=40)
@@ -140,6 +146,10 @@ def render_event(e: Event, out_path: Path, photo, credit=None) -> Path:
     _fade(img, HEADER, solid_to=max(HEADER + 120, y - 120), clear_at=y + 260)
     _credit(layer, credit)
     layer.draw(img)
+    if badge:
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle(badge[:4], radius=10, fill=SAFFRON)
+        d.text((badge[0] + 22, badge[1] + 6), "DEAL ALERT", font=badge[4], fill=MAROON)
     _header(img)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)

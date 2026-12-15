@@ -43,8 +43,12 @@ PHOTO_CACHE_JSON = ROOT / "data" / "photo_cache.json"   # Pixabay asks for 24h c
 SHOW_PHOTO_CREDIT = os.environ.get("SHOW_PHOTO_CREDIT", "yes").strip().lower() not in ("no", "false", "0")
 
 # Reels with music and Stories
-# POST_AS_REEL: "auto" = every post is a Reel with soft music ("no" = photo posts)
-POST_AS_REEL = os.environ.get("POST_AS_REEL", "auto").strip().lower()
+# POST_AS_REEL: "no" (default) = photo posts and photo Stories, no music.
+#               "auto" = every post becomes a Reel with soft music.
+POST_AS_REEL = os.environ.get("POST_AS_REEL", "no").strip().lower() or "no"
+# WEEKEND_REEL: "no" (default) = weekend carousel + photo Story of the cover.
+#               "yes" = also a walkthrough Reel with music, used as the Story.
+WEEKEND_REEL = os.environ.get("WEEKEND_REEL", "no").strip().lower() in ("yes", "true", "1", "auto")
 POST_TO_STORY = os.environ.get("POST_TO_STORY", "yes").strip().lower() not in ("no", "false", "0")
 REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "12"))
 
@@ -73,6 +77,7 @@ CATEGORIES = {
     "cricket": ("CRICKET", "#1F7A6B"),
     "afl": ("AFL", "#1B1F4B"),
     "other": ("WHAT'S ON", "#E8891A"),
+    "deal": ("DEAL ALERT", "#E8891A"),
 }
 
 
