@@ -14,6 +14,14 @@ on:
         description: "Post again even if this weekend was already posted"
         type: boolean
         default: false
+      reel_only:
+        description: "Only post the walkthrough Reel (and Story), keep the carousel"
+        type: boolean
+        default: false
+      story_only:
+        description: "Only redo the Story, keep the posts"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +41,7 @@ jobs:
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       IG_HANDLE: ${{ vars.IG_HANDLE || '@melbourne.masala' }}
       POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
+      WEEKEND_REEL: ${{ vars.WEEKEND_REEL || 'no' }}
       SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'yes' }}
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +62,8 @@ jobs:
         run: python -m mm.check
 
       - name: Make and post the weekend roundup
-        run: python -m mm.weekend ${{ inputs.dry_run && '--dry-run' || '' }} ${{ inputs.force && '--force' || '' }}
+        timeout-minutes: 30
+        run: python -m mm.weekend ${{ inputs.dry_run && '--dry-run' || '' }} ${{ inputs.force && '--force' || '' }} ${{ inputs.reel_only && '--reel-only' || '' }} ${{ inputs.story_only && '--story-only' || '' }}
 
       - name: Save preview
         if: ${{ inputs.dry_run }}
@@ -61,6 +71,6 @@ jobs:
         with:
           name: weekend-preview
           path: |
-            docs/weekend/**/*.jpg
+            docs/weekend/*/[0-9][0-9]-*.jpg
             docs/weekend/**/*.mp4
           if-no-files-found: ignore

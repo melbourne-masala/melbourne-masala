@@ -30,7 +30,7 @@ jobs:
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       IG_HANDLE: ${{ vars.IG_HANDLE || '@melbourne.masala' }}
       POSTS_PER_RUN: ${{ vars.POSTS_PER_RUN || '1' }}
-      POST_AS_REEL: ${{ vars.POST_AS_REEL || 'auto' }}
+      POST_AS_REEL: ${{ vars.POST_AS_REEL || 'no' }}
       POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
       SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'yes' }}
     steps:
