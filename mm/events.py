@@ -155,6 +155,9 @@ def save_events(events, path=config.EVENTS_CSV):
             expired.append(e)
         else:
             keep.append(e)
+    # Soonest event first; undated rows (like a welcome post) go at the top.
+    keep.sort(key=lambda e: (e.event_date is not None, e.event_date or date.min,
+                             e.last_date or date.min, e.title.lower()))
     _write(keep, path)
     if posted:
         _merge_archive(POSTED_CSV, posted, lambda e: (e.posted_at, e.date))
