@@ -15,7 +15,7 @@ import requests
 
 from . import config
 from .captions import add_follow, reel_lines, write_caption
-from .events import load_events, ready_to_post, save_events
+from .events import archive_files, load_events, ready_to_post, save_events
 from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
 from .bold import render_event
@@ -212,7 +212,7 @@ def main():
                 row.ig_media_id = result["id"]
                 row.posted_at = datetime.now(config.TZ).isoformat(timespec="minutes")
         save_events(latest)
-        changed = [config.EVENTS_CSV]
+        changed = [config.EVENTS_CSV, *archive_files()]
         if credit:
             mark_used(credit["id"])  # don't reuse the same photo
             changed.append(config.USED_PHOTOS_JSON)

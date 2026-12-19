@@ -23,7 +23,7 @@ from PIL import Image
 from . import config
 from .bold import render_cover, render_event
 from .captions import add_follow, write_weekend_caption
-from .events import Event, load_events, today_melbourne
+from .events import Event, load_all_events, today_melbourne
 from .instagram import publish_carousel, publish_photo, publish_reel, publish_story
 from .photos import background_for, mark_used
 from .post import _commit_and_push, _public_url, _summary, _video_urls, _wait_until_public
@@ -207,11 +207,11 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     posted = _load_posted().get(key, {})
 
-    chosen = weekend_events(load_events(), fri, sun)
+    chosen = weekend_events(load_all_events(), fri, sun)
     if args.reel_only or args.story_only:
         ids = posted.get("events")
         if ids:  # use exactly the events that were in the carousel
-            by_id = {e.id: e for e in load_events()}
+            by_id = {e.id: e for e in load_all_events()}
             chosen = [by_id[i] for i in ids if i in by_id] or chosen
     if not chosen:
         print(f"No approved events for {label}.")

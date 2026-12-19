@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from . import config
-from .events import Event, is_duplicate, load_events, save_events
+from .events import Event, is_duplicate, load_all_events, load_events, save_events
 from .sources import read_sources
 
 API = "https://app.ticketmaster.com/discovery/v2/events.json"
@@ -110,7 +110,7 @@ def ticketmaster_events(existing):
 
 
 def main():
-    existing = load_events()
+    existing = load_all_events()  # includes the archive, so old events aren't re-added
     added, problems = [], []
 
     try:
@@ -122,8 +122,8 @@ def main():
     added += found
     problems += more_problems
 
-    if added:
-        save_events(existing + added)
+    # Always save: this also moves posted and past events to data/archive.
+    save_events(load_events() + added)
     print(f"\nAdded {len(added)} new events for review.")
 
     path = os.environ.get("GITHUB_STEP_SUMMARY")

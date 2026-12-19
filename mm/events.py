@@ -88,13 +88,93 @@ def load_events(path=config.EVENTS_CSV):
         return out
 
 
-def save_events(events, path=config.EVENTS_CSV):
+def _write(events, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS)
         w.writeheader()
         for e in events:
             w.writerow(asdict(e))
+
+
+# ---- archive: data/archive/posted_events.csv and expired_events.csv ----------------
+ARCHIVE_DIR = config.ROOT / "data" / "archive"
+POSTED_CSV = ARCHIVE_DIR / "posted_events.csv"     # posted (own post or weekend roundup)
+EXPIRED_CSV = ARCHIVE_DIR / "expired_events.csv"   # date passed, never posted
+
+
+def _roundup_ids():
+    """Ids of events that went out in a weekend roundup that was posted."""
+    import json
+    try:
+        weekends = json.loads((config.ROOT / "data" / "weekends.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+    out = {}
+    for info in weekends.values():
+        if info.get("media_id"):
+            for i in info.get("events", []):
+                out.setdefault(i, info.get("posted_at", ""))
+    return out
+
+
+def _where(e, today, roundups):
+    """'posted', 'expired' or '' (stays in events.csv)."""
+    if e.is_posted:
+        return "posted"
+    if e.approved.strip().lower() == "weekend" and e.id in roundups:
+        return "posted"
+    last = e.last_date
+    if last is not None and last < today:
+        return "expired"
+    return ""
+
+
+def _merge_archive(path, rows, sort_key):
+    old = {e.id: e for e in load_events(path)}
+    for e in rows:
+        old[e.id] = e
+    _write(sorted(old.values(), key=sort_key, reverse=True), path)  # newest first
+
+
+def save_events(events, path=config.EVENTS_CSV):
+    """Saves the list. Saving data/events.csv also moves finished rows to data/archive,
+    so events.csv only shows what is still to review or post."""
+    if path != config.EVENTS_CSV:
+        return _write(events, path)
+    today, roundups = today_melbourne(), _roundup_ids()
+    keep, posted, expired = [], [], []
+    for e in events:
+        where = _where(e, today, roundups)
+        if where == "posted":
+            if not e.is_posted:          # weekend-only row that went out in a roundup
+                e.posted = "roundup"
+                e.posted_at = e.posted_at or roundups.get(e.id, "")
+            posted.append(e)
+        elif where == "expired":
+            expired.append(e)
+        else:
+            keep.append(e)
+    _write(keep, path)
+    if posted:
+        _merge_archive(POSTED_CSV, posted, lambda e: (e.posted_at, e.date))
+    if expired:
+        _merge_archive(EXPIRED_CSV, expired, lambda e: (e.last_date or date.min, e.title.lower()))
+
+
+def load_all_events():
+    """events.csv plus the archive: for duplicate checks and the weekend roundup."""
+    out, seen = [], set()
+    for path in (config.EVENTS_CSV, POSTED_CSV, EXPIRED_CSV):
+        for e in load_events(path):
+            if e.id not in seen:
+                seen.add(e.id)
+                out.append(e)
+    return out
+
+
+def archive_files():
+    return [p for p in (POSTED_CSV, EXPIRED_CSV) if p.exists()]
 
 
 def make_id(title: str, day: str) -> str:
