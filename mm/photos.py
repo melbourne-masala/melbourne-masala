@@ -14,25 +14,39 @@ from PIL import Image
 from . import config
 from .events import Event
 
-# Every background must be recognisably Melbourne. If the event's own place
-# can't be found, these well-known Melbourne views are used, by category.
+# Every background must be recognisably Melbourne. After the event's own search
+# (its venue or area), these Melbourne scenes are tried, in an order that changes
+# from event to event, so posts don't all end up with the same skyline.
 FALLBACK_QUERIES = {
-    "indian_music": ["Melbourne city night lights", "Melbourne skyline night"],
-    "comedy": ["Melbourne city night lights", "Melbourne skyline night"],
-    "temple": ["Melbourne skyline sunset", "Melbourne city"],
-    "festival": ["Melbourne city night lights", "Melbourne skyline night"],
-    "cricket": ["Melbourne Cricket Ground", "MCG Melbourne"],
-    "afl": ["Melbourne Cricket Ground", "MCG Melbourne"],
-    "welcome": ["Melbourne skyline", "Yarra River Melbourne"],
-    "other": ["Melbourne skyline night", "Yarra River Melbourne"],
+    "indian_music": ["Southbank Melbourne night", "Melbourne city night lights",
+                     "Flinders Street Station night", "Melbourne laneway night",
+                     "Melbourne skyline night", "Docklands Melbourne night"],
+    "comedy": ["Melbourne laneway", "Hosier Lane Melbourne", "Melbourne street night",
+               "Flinders Street Station Melbourne", "Melbourne tram night"],
+    "temple": ["Melbourne sunset", "Royal Botanic Gardens Melbourne", "Melbourne park",
+               "Melbourne skyline sunrise", "Fitzroy Gardens Melbourne"],
+    "festival": ["Federation Square Melbourne", "Melbourne city lights", "Melbourne fireworks",
+                 "Southbank Melbourne", "Melbourne Christmas lights", "Docklands Melbourne"],
+    "cricket": ["Melbourne Cricket Ground", "MCG Melbourne", "Yarra Park Melbourne"],
+    "afl": ["Melbourne Cricket Ground", "MCG Melbourne", "Yarra Park Melbourne"],
+    "deal": ["Melbourne tram", "Melbourne city street", "Bourke Street Melbourne",
+             "Melbourne Central", "Melbourne skyline"],
+    "welcome": ["Melbourne skyline", "Yarra River Melbourne", "Flinders Street Station Melbourne"],
+    "other": ["Melbourne tram", "Melbourne laneway", "Brighton bathing boxes Melbourne",
+              "St Kilda Melbourne", "Docklands Melbourne", "Southbank Melbourne"],
 }
-ALWAYS = ["Melbourne skyline", "Yarra River Melbourne", "Melbourne city skyline night"]
+ALWAYS = ["Melbourne skyline", "Yarra River Melbourne", "Flinders Street Station Melbourne",
+          "Federation Square Melbourne", "Melbourne tram", "Melbourne laneway",
+          "Southbank Melbourne", "Docklands Melbourne", "St Kilda Melbourne",
+          "Melbourne city", "Melbourne Australia", "Melbourne skyline night"]
+RECENT = 40   # a photo is never reused within the last 40 photos used
 
 # A photo only counts if its description mentions one of these.
 MELBOURNE_WORDS = [
     "melbourne", "yarra", "southbank", "flinders", "federation square", "st kilda",
     "docklands", "eureka", "princes bridge", "hosier lane", "mcg",
     "melbourne cricket ground", "fitzroy", "carlton", "brunswick", "richmond",
+    "brighton bathing", "hosier", "bourke street", "collins street",
 ]
 
 QUERY_PROMPT = """Suggest a stock-photo search (2 to 6 words) for the background \
@@ -55,18 +69,19 @@ Category: {category}"""
 
 
 def _load_used():
+    """Photo ids in the order they were used (oldest first)."""
     try:
-        return set(json.loads(config.USED_PHOTOS_JSON.read_text()))
+        return [str(i) for i in json.loads(config.USED_PHOTOS_JSON.read_text())]
     except (FileNotFoundError, json.JSONDecodeError):
-        return set()
+        return []
 
 
 def mark_used(photo_id):
     if not photo_id:
         return
-    used = _load_used()
-    used.add(str(photo_id))
-    config.USED_PHOTOS_JSON.write_text(json.dumps(sorted(used)[-2000:]))
+    used = [i for i in _load_used() if i != str(photo_id)]
+    used.append(str(photo_id))
+    config.USED_PHOTOS_JSON.write_text(json.dumps(used[-3000:]))
 
 
 def search_words(e: Event) -> str:
@@ -89,8 +104,20 @@ def search_words(e: Event) -> str:
     return _fallbacks(e)[0]
 
 
+def _rotate(items, seed):
+    if not items:
+        return items
+    import hashlib
+    k = int(hashlib.md5(seed.encode()).hexdigest(), 16) % len(items)
+    return items[k:] + items[:k]
+
+
 def _fallbacks(e: Event):
-    return FALLBACK_QUERIES.get(e.category, FALLBACK_QUERIES["other"]) + ALWAYS
+    """Category scenes then general Melbourne scenes, each list rotated by the event,
+    so different events start from different views."""
+    cat = FALLBACK_QUERIES.get(e.category, FALLBACK_QUERIES["other"])
+    seed = e.id or e.title
+    return list(dict.fromkeys(_rotate(list(cat), seed) + _rotate(list(ALWAYS), seed + "*")))
 
 
 def is_melbourne(p) -> bool:
@@ -106,11 +133,13 @@ Venue: {venue}
 
 Look at the photo and answer with exactly one word:
 - VENUE: it shows this venue, or the area right around it.
-- GENERAL: a general Melbourne view (skyline, Yarra River, city streets at night)
-  where no other specific attraction is the main subject.
-- WRONG: it mainly shows a different specific place or landmark (for example a
-  different building, Luna Park, a different museum or stadium), or it is not Melbourne,
-  or it would mislead people about where the event is."""
+- GENERAL: a recognisable Melbourne scene that isn't another event venue: the
+  skyline, Yarra River, bridges, city streets, laneways and street art, trams,
+  Flinders Street Station, Federation Square, Southbank, Docklands, St Kilda,
+  beaches, Brighton bathing boxes, parks and gardens, city lights or fireworks.
+- WRONG: it mainly shows a different place where events are held (another
+  stadium, theatre, museum, temple, church or Luna Park), or it is not Melbourne,
+  or people or brand logos are the main subject."""
 
 
 def photo_fits(img, e: Event):
@@ -170,14 +199,14 @@ def _save_cache(cache):
 def _pixabay(query):
     r = requests.get("https://pixabay.com/api/", params={
         "key": config.PIXABAY_API_KEY, "q": query[:100], "image_type": "photo",
-        "orientation": "vertical", "safesearch": "true", "per_page": 30,
+        "orientation": "vertical", "safesearch": "true", "per_page": 100,
         "min_height": 1000}, timeout=30)
     r.raise_for_status()
     hits = r.json().get("hits", [])
-    if len(hits) < 5:  # few tall photos: allow wide ones too (they get cropped)
+    if len(hits) < 15:  # few tall photos: allow wide ones too (they get cropped)
         r = requests.get("https://pixabay.com/api/", params={
             "key": config.PIXABAY_API_KEY, "q": query[:100], "image_type": "photo",
-            "safesearch": "true", "per_page": 30}, timeout=30)
+            "safesearch": "true", "per_page": 100}, timeout=30)
         r.raise_for_status()
         seen = {h["id"] for h in hits}
         hits += [h for h in r.json().get("hits", []) if h["id"] not in seen]
@@ -224,46 +253,70 @@ def background_for(e: Event):
     if not (config.PIXABAY_API_KEY or config.PEXELS_API_KEY):
         return None, None
 
-    used = _load_used()
+    used_list = _load_used()
+    used = set(used_list)
     cache = _load_cache()
     first = search_words(e)
     queries = list(dict.fromkeys([first] + _fallbacks(e)))   # in order, no repeats
-    checks = 0
-    for qi, query in enumerate(queries):
+    checks, spare, failures = 0, {}, 0
+    for query in queries:
         try:
             results = _search(query, cache)
         except Exception as exc:
             print(f"  photo search failed for '{query}': {exc}", file=sys.stderr)
-            _save_cache(cache)
-            return None, None
-        local = [p for p in results if is_melbourne(p)]
-        fresh = [p for p in local if p["id"] not in used] or local
-        if not fresh:
-            print(f"  no Melbourne photos for '{query}', trying the next search")
+            failures += 1
+            if failures >= 3:
+                break
             continue
-        accepted = []
-        for p in fresh[:3]:
-            try:
-                img = _download(p["image"])
-            except Exception as exc:
-                print(f"  could not download photo: {exc}", file=sys.stderr)
-                continue
-            verdict = photo_fits(img, e) if checks < 8 else "UNKNOWN"
-            checks += 1
-            # The event's own search may give the venue or a general view; the
-            # fallback searches must give a general view (never another landmark).
-            ok = verdict in ("VENUE", "GENERAL") or verdict == "UNKNOWN"
-            print(f"  photo '{query}' -> {p['url']} [{verdict}]")
-            if ok:
-                accepted.append((verdict == "VENUE", _vivid(img), img, p))
-        if accepted:
-            # Prefer the venue itself, then the most colourful picture.
-            accepted.sort(key=lambda a: (a[0], a[1]), reverse=True)
-            _, _, img, p = accepted[0]
+        local = [p for p in results if is_melbourne(p)]
+        for p in local:
+            if p["id"] in used:
+                spare.setdefault(p["id"], p)
+        fresh = _rotate([p for p in local if p["id"] not in used], e.id or e.title)
+        if not fresh:
+            print(f"  no new Melbourne photos for '{query}', trying the next search")
+            continue
+        found = _pick(fresh[:3], e, checks)
+        checks += min(3, len(fresh))
+        if found:
             _save_cache(cache)
-            return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
+            return found
+        if checks >= 15:
+            break
+    # Every Melbourne photo we found has been used before: take the one used
+    # longest ago, but never one of the last RECENT photos.
+    recent = set(used_list[-RECENT:])
+    order = {pid: i for i, pid in enumerate(used_list)}
+    old = sorted((p for pid, p in spare.items() if pid not in recent),
+                 key=lambda p: order.get(p["id"], -1))
+    found = _pick(old[:3], e, 0) if old else None
     _save_cache(cache)
+    if found:
+        print("  reusing an older photo (no new Melbourne photos left for these searches)")
+        return found
     return None, None
+
+
+def _pick(candidates, e, checks):
+    """Download and check candidates; return (img, credit) for the best one, or None."""
+    accepted = []
+    for p in candidates:
+        try:
+            img = _download(p["image"])
+        except Exception as exc:
+            print(f"  could not download photo: {exc}", file=sys.stderr)
+            continue
+        verdict = photo_fits(img, e) if checks < 15 else "UNKNOWN"
+        checks += 1
+        print(f"  photo {p['url']} [{verdict}]")
+        if verdict in ("VENUE", "GENERAL", "UNKNOWN"):
+            accepted.append((verdict == "VENUE", _vivid(img), img, p))
+    if not accepted:
+        return None
+    # Prefer the venue itself, then the most colourful picture.
+    accepted.sort(key=lambda a: (a[0], a[1]), reverse=True)
+    _, _, img, p = accepted[0]
+    return img, {"id": p["id"], "name": p["name"], "url": p["url"], "site": p["site"]}
 
 
 def add_credit(caption: str, credit) -> str:
