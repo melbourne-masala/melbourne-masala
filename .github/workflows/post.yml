@@ -40,6 +40,9 @@ jobs:
       REEL_CATEGORIES: ${{ vars.REEL_CATEGORIES || 'bollywood' }}
       MUSIC_START: ${{ vars.MUSIC_START || '8' }}
       POST_WINDOW_DAYS: ${{ vars.POST_WINDOW_DAYS || '30' }}
+      ALERTS: ${{ vars.ALERTS || 'yes' }}
+      ALERTS_AUTO: ${{ vars.ALERTS_AUTO || 'yes' }}
+      HEAT_ALERT_C: ${{ vars.HEAT_ALERT_C || '36' }}
     steps:
       - uses: actions/checkout@v5
 
