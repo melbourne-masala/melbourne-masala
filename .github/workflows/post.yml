@@ -43,6 +43,7 @@ jobs:
       ALERTS: ${{ vars.ALERTS || 'yes' }}
       ALERTS_AUTO: ${{ vars.ALERTS_AUTO || 'yes' }}
       HEAT_ALERT_C: ${{ vars.HEAT_ALERT_C || '36' }}
+      ALERT_DAYS_AHEAD: ${{ vars.ALERT_DAYS_AHEAD || '3' }}
     steps:
       - uses: actions/checkout@v5
 
