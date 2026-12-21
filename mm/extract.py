@@ -9,37 +9,53 @@ import sys
 from . import config
 from .events import today_melbourne
 
-CATEGORIES = ["indian_music", "comedy", "temple", "festival", "cricket", "afl", "other"]
+CATEGORIES = ["indian_music", "comedy", "temple", "festival", "cricket", "afl", "other",
+              "deal", "movie", "info"]
 
-PROMPT = """You find upcoming events for Melbourne Masala, an Instagram page about \
-what's on in Melbourne for the Indian and South Asian community (and big Melbourne \
-events like cricket and AFL).
+PROMPT = """You find upcoming events, deals and important notices for Melbourne Masala, an \
+Instagram page about what's on in Melbourne for the Indian and South Asian community (and \
+big Melbourne events like cricket and AFL, and things any Melburnian would enjoy).
 
 Today in Melbourne is {today}. {when}
 
-Read the content below{image_note} and list every UPCOMING event it announces that \
-takes place in Melbourne or elsewhere in Victoria, Australia.
+Read the content below{image_note} and list every item of these kinds:
+
+1. EVENTS that take place in Melbourne or elsewhere in Victoria, Australia: concerts, \
+dance nights (Bollywood, bhangra, garba), comedy, temple and festival events, markets, \
+expos, food festivals, sport, community and family events.
+2. DEALS (category "deal") that people in Melbourne can actually use: store and warehouse \
+sales in Victoria, restaurant or cafe specials and freebies in Victoria, Indian grocery \
+specials, cheap flights from Melbourne (especially to India or South Asia), and \
+Australia-wide sales that work in Victoria. Only include a deal that has a clear timing \
+(a start date, an end date, "today", "this weekend" or "this week"). For a deal: date = \
+the start date, or the post date if it is already running; end_date = the last day if \
+stated; price = the offer (e.g. "50% off", "$10 biryani"); venue = the store, restaurant \
+and suburb, or "Online"; details = the key conditions.
+3. INDIAN MOVIE RELEASES in Melbourne cinemas (category "movie"): date = release date, \
+venue = the cinema or chain.
+4. IMPORTANT COMMUNITY NOTICES for Indians in Victoria (category "info"): Indian consulate \
+camps and passport, OCI or visa notices, festival-day temple timings, and safety or \
+transport changes for a big community event. date = the day it applies.
 
 Rules:
 - Only use facts that are clearly stated. Never guess a date, time, price or venue: \
 leave a field as "" if it is not stated.
 - If a date has no year, choose the next occurrence on or after the post date.
-- A festival or program running over several days is ONE event: use its first \
-upcoming day as the date and give the full date range in details.
+- A festival or program running over several days is ONE item: use its first upcoming \
+day as the date and its last day as end_date.
 - Skip routine recurring services (daily or weekly poojas, regular prayer or kirtan \
 times) unless it is a special occasion.
-- Skip: past events, recaps, ongoing sales, discount codes and product or food \
-promotions (but a market, pop-up, expo or food festival with a date and place IS \
-an event), events outside Victoria, giveaways or promotions that \
-are not an event, and posts too vague to have a date.
+- Skip: past or expired items, recaps, referral or sign-up codes, affiliate "shop now" \
+posts with no real offer, giveaways that need you to follow, like or tag, events and \
+in-store deals outside Victoria, and posts too vague to have a date.
 - category is one of: {categories}.
-- details: one or two short sentences (lineup, what to expect, age limit), only \
-from the content.
+- details: one or two short sentences (lineup, what to expect, age limit, conditions), \
+only from the content.
 
 Answer with ONLY a JSON array (no other text). Each item:
-{{"title": "", "date": "YYYY-MM-DD", "time": "", "venue": "", "price": "", \
+{{"title": "", "date": "YYYY-MM-DD", "end_date": "", "time": "", "venue": "", "price": "", \
 "ticket_url": "", "details": "", "category": ""}}
-If there are no qualifying events, answer [].
+If there is nothing that qualifies, answer [].
 
 CONTENT ({source}):
 {content}"""
@@ -60,8 +76,11 @@ def _parse(text: str):
             continue
         cat = str(it.get("category", "other")).strip().lower()
         it["category"] = cat if cat in CATEGORIES else "other"
-        out.append({k: str(it.get(k, "") or "").strip() for k in
-                    ["title", "date", "time", "venue", "price", "ticket_url", "details", "category"]})
+        row = {k: str(it.get(k, "") or "").strip() for k in
+               ["title", "date", "end_date", "time", "venue", "price", "ticket_url", "details", "category"]}
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["end_date"]) or row["end_date"] <= row["date"]:
+            row["end_date"] = ""
+        out.append(row)
     return out
 
 

@@ -96,6 +96,8 @@ CATEGORIES = {
     "afl": ("AFL", "#1B1F4B"),
     "other": ("WHAT'S ON", "#E8891A"),
     "deal": ("DEAL ALERT", "#E8891A"),
+    "movie": ("NOW SHOWING", "#7A1F2B"),
+    "info": ("COMMUNITY NOTICE", "#1F7A6B"),
 }
 
 

@@ -28,6 +28,13 @@ ages or ticket status. If a fact is missing, leave it out.
   5. One line: "Details can change, so check the official page before you go."
   6. A blank line, then 8 to 15 relevant hashtags, always including #MelbourneMasala \
 #Melbourne #DesiMelbourne.
+- For a DEAL: say exactly what the offer is, where (store or restaurant and suburb, or \
+online) and until when, plus the key conditions. Swap the details block for: \
+🏷️ offer  📍 where  ⏳ until  🔗 link. Swap line 5 for "Offers can change or sell out, \
+so check the terms before you go."
+- For a MOVIE: film name, language, release date and cinemas; no plot spoilers.
+- For a COMMUNITY NOTICE (info): calm, clear and factual: what, who it is for, when, \
+where and what to bring or do. No hype and no emoji in the first line.
 - Keep the whole caption under 1,500 characters.
 - Output the caption only, nothing before or after it."""
 

@@ -57,16 +57,18 @@ def _to_event(item, event_id, source, credit, default_category, fallback_url):
     if default_category and cat in ("", "other"):
         cat = default_category
     return Event(id=event_id, approved="no", category=cat or "other",
-                 title=item["title"], date=item["date"], time=item["time"],
+                 title=item["title"], date=item["date"], end_date=item.get("end_date", ""),
+                 time=item["time"],
                  venue=item["venue"], price=item["price"],
                  ticket_url=item["ticket_url"] or fallback_url,
                  details=item["details"], source=source, credit=credit)
 
 
 def _in_range(e: Event):
+    """Upcoming (or still running, for deals and multi-day items) and not too far away."""
     d = e.event_date
     today = today_melbourne()
-    return d is not None and today <= d <= today + timedelta(days=HORIZON_DAYS)
+    return d is not None and today <= (e.last_date or d) and d <= today + timedelta(days=HORIZON_DAYS)
 
 
 def _short_id(*parts):

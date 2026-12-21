@@ -28,6 +28,7 @@ CATEGORY_KICKER = {
     "indian_music": "Desi music", "comedy": "Comedy night", "temple": "Temple & culture",
     "festival": "Festival", "cricket": "Cricket", "afl": "Footy", "deal": "Deal alert",
     "welcome": "Melbourne Masala", "other": "What's on",
+    "movie": "Desi cinema", "info": "Community notice",
 }
 
 
@@ -175,7 +176,8 @@ def icon(kind, size=44, color=MAROON):
 
 
 CATEGORY_ICON = {"indian_music": "music", "comedy": "mic", "temple": "diya", "festival": "sparkle",
-                 "cricket": "ball", "afl": "ball", "deal": "tag", "welcome": "star", "other": "star"}
+                 "cricket": "ball", "afl": "ball", "deal": "tag", "welcome": "star", "other": "star",
+                 "movie": "ticket", "info": "calendar"}
 
 
 # --- building blocks ----------------------------------------------------------
@@ -490,7 +492,7 @@ SPICE = {"indian_music": "desi music", "comedy": "comedy", "temple": "temple eve
 COVER_COLS = {"indian_music": ("music", "Desi Music"), "comedy": ("mic", "Comedy Nights"),
               "temple": ("diya", "Temple & Culture"), "festival": ("sparkle", "Festivals"),
               "cricket": ("ball", "Cricket"), "afl": ("ball", "Footy"),
-              "other": ("star", "City Fun")}
+              "other": ("star", "City Fun"), "movie": ("ticket", "Desi Cinema")}
 
 
 def render_cover(date_text: str, out_path: Path, photo, events, credit=None, counter="") -> Path:

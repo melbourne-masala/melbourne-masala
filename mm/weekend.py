@@ -53,7 +53,7 @@ def weekend_events(events, fri, sun, today=None):
     today = today or today_melbourne()
     start = max(today, fri)
     picked = [e for e in events
-              if e.for_weekend and e.event_date and e.category != "deal"
+              if e.for_weekend and e.event_date and e.category not in ("deal", "info")
               and e.event_date <= sun and (e.last_date or e.event_date) >= start]
     # Events that finish on the day the roundup goes out are least useful: they go last.
     picked.sort(key=lambda e: ((e.last_date or e.event_date) <= today, e.event_date, e.title.lower()))
