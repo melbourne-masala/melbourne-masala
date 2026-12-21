@@ -1,8 +1,12 @@
 """Automatic safety alerts for Melbourne: extreme heat and Total Fire Bans.
 
-Runs at the start of every posting run:
-- morning run: an alert for TODAY if it is dangerous;
-- evening run (after 3pm): a heads-up for TOMORROW if it will be dangerous.
+Runs at the start of every posting run (morning and evening) and warns IN ADVANCE:
+- heat: a heads-up as soon as the forecast shows a dangerous day within the next
+  ALERT_DAYS_AHEAD days (default 3); a run of hot days goes into one post;
+- fire: a Total Fire Ban post as soon as the CFA declares one for Melbourne (usually the
+  afternoon before), with the heat forecast included;
+- same day: only if nothing was posted earlier (e.g. a late change in the forecast).
+Each day is covered once: no repeat posts.
 
 Dangerous = forecast top of HEAT_ALERT_C (default 36) or more in Melbourne, or a
 Total Fire Ban / Extreme or Catastrophic fire danger in the CFA Central district
@@ -25,7 +29,7 @@ from .events import Event, load_all_events, load_events, save_events, today_melb
 
 FORECAST = ("https://api.open-meteo.com/v1/forecast?latitude=-37.8136&longitude=144.9631"
             "&daily=temperature_2m_max,apparent_temperature_max,temperature_2m_min,uv_index_max,"
-            "precipitation_probability_max&timezone=Australia%2FMelbourne&forecast_days=3")
+            "precipitation_probability_max&timezone=Australia%2FMelbourne&forecast_days=6")
 CFA_FEED = "https://www.cfa.vic.gov.au/cfa/rssfeed/tfbfdrforecast_rss.xml"
 
 GUIDELINES = """Official advice to choose from (Victorian Department of Health / Better Health
@@ -38,7 +42,9 @@ HEAT
   spray bottle or damp cloth.
 - Close blinds and curtains to keep heat out; spend time in cool places like shopping
   centres or public libraries.
-- Plan ahead: do errands and exercise in the coolest part of the day; avoid hard exercise
+- Plan ahead: check the forecast, make sure air con or fans work, stock up on food,
+  water and medicines, plan when you will check on elderly relatives.
+- Do errands and exercise in the coolest part of the day; avoid hard exercise
   and the sun in the afternoon; stock up on food and medicines before the heat.
 - Check in on people most at risk: older people (elderly parents and grandparents), babies
   and young children, pregnant and breastfeeding women, people who are unwell or live alone.
@@ -67,10 +73,15 @@ Voice: calm, caring and clear, like a responsible community page. One warm desi 
 fine ("yaar", "please share with your family WhatsApp group"), no hype, no jokes.
 
 Structure:
-1. First line: a clear alert, e.g. "Extreme heat alert for Melbourne today" (one emoji max).
+1. First line: a clear alert, e.g. "Heads-up: extreme heat in Melbourne on Tuesday" or
+   "Total Fire Ban tomorrow" (one emoji max). Say clearly WHICH DAY(S).
 2. Two short sentences with the facts given: the forecast top, the day, and any Total Fire
    Ban or fire danger rating and its hours. Use ONLY the facts given. Never invent numbers.
-3. "Stay safe:" then 5 to 7 tips, one per line, each starting with an emoji, chosen from the
+3. For an ADVANCE heads-up, start with "Get ready:" and 2 or 3 preparation tips (stock up on
+   food, water and medicines; check the air con or fan works; move outdoor plans, errands
+   and exercise to cooler times; plan when you will check on elderly parents), then
+   "On the day:" and the stay-safe tips. For a same-day alert use "Stay safe:".
+   Give 5 to 8 tips in total, one per line, each starting with an emoji, chosen from the
    official advice. Always include water, staying cool, checking on elders/kids, and (on a
    fire ban day) the open-air fire rule.
 4. The contacts block, one per line.
@@ -163,43 +174,105 @@ def _template(title, facts):
             "#MelbourneMasala #Melbourne #DesiMelbourne #StaySafe #Heatwave #TotalFireBan")
 
 
+def _day(d):
+    return datetime.strptime(d, "%Y-%m-%d").strftime("%A %-d %B")
+
+
+def _short_day(d, today):
+    dd = datetime.strptime(d, "%Y-%m-%d").date()
+    if dd == today:
+        return "today"
+    if dd == today + timedelta(days=1):
+        return "tomorrow"
+    return "on " + dd.strftime("%A")
+
+
+def _wx_line(d, wx):
+    return (f"{_day(d)}: forecast top {round(wx['temperature_2m_max'])}°C (feels like up to "
+            f"{round(wx['apparent_temperature_max'])}°C), overnight low "
+            f"{round(wx['temperature_2m_min'])}°C, UV up to {round(wx['uv_index_max'])}")
+
+
+def _fire_line(d, fire):
+    parts = []
+    if fire.get("central_tfb"):
+        others = [x for x in fire.get("tfb_districts") or [] if x.lower() != "central"]
+        parts.append(f"{_day(d)}: TOTAL FIRE BAN declared by the CFA for the Central district "
+                     "(includes Melbourne), 12:01am to 11:59pm" + (f"; also {', '.join(others)}" if others else ""))
+    if fire.get("central_rating"):
+        parts.append(f"{_day(d)}: Fire Danger Rating (Central district) {fire['central_rating']}")
+    return parts
+
+
 def check(now=None):
-    """Add today's or tomorrow's safety alert to events.csv when needed. Returns the Event or None."""
+    """Add an advance safety alert to events.csv when needed. Returns the Event or None."""
     if not config.ALERTS:
         return None
     now = now or datetime.now(config.TZ)
     today = now.date()
-    evening = now.hour >= 15
-    day = today + timedelta(days=1) if evening else today
-    key = day.isoformat()
-    known = {e.id for e in load_all_events()}
-    if f"alert-{key}" in known or f"alert-heads-up-{key}" in known:
-        return None
+    ahead = max(1, config.ALERT_DAYS_AHEAD)
+    days = [(today + timedelta(days=i)).isoformat() for i in range(0, ahead + 1)]
+    ids = [e.id for e in load_all_events() if e.id.startswith("alert-")]
+    covered = lambda d: any(d in i for i in ids)
+    fire_covered = lambda d: any(i.startswith("alert-fire-") and d in i for i in ids)
     try:
-        wx = _forecast().get(key)
+        fc = _forecast()
     except Exception as exc:
         print(f"  forecast could not be read: {exc}", file=sys.stderr)
-        wx = None
-    fire = _fire([key]).get(key) or {}
-    hot = bool(wx) and wx["temperature_2m_max"] >= config.HEAT_ALERT_C
-    rating = (fire.get("central_rating") or "").lower()
-    ban = bool(fire.get("central_tfb")) or rating in ("extreme", "catastrophic")
-    if not (hot or ban):
-        print(f"Safety alert: none needed for {key}"
-              + (f" (top {round(wx['temperature_2m_max'])}°C)" if wx else ""))
+        fc = {}
+    fire = _fire(days[:3])   # the CFA declares bans for today / tomorrow
+    hot = {d: fc[d] for d in days if d in fc and fc[d]["temperature_2m_max"] >= config.HEAT_ALERT_C}
+    danger_fire = {d: f for d, f in fire.items() if d in days and f and (
+        f.get("central_tfb") or (f.get("central_rating") or "").lower() in ("extreme", "catastrophic"))}
+
+    pick, kind = None, None
+    for d in days:                       # the soonest day that needs a post
+        if d in danger_fire and not fire_covered(d):
+            pick, kind = d, "fire"
+            break
+        if d in hot and not covered(d) and (d != days[0] or not covered(d)):
+            pick, kind = d, "heat"
+            break
+    if not pick:
+        print("Safety alert: nothing new to post"
+              + (f" (hot days already covered: {', '.join(hot)})" if hot else ""))
         return None
 
-    when = "tomorrow" if evening else "today"
-    top = f"{round(wx['temperature_2m_max'])}°C" if wx else ""
-    if hot and ban:
-        title = f"Extreme heat & Total Fire Ban {when}" if fire.get("central_tfb") else f"Extreme heat & fire danger {when}"
-    elif hot:
-        title = f"Extreme heat alert: {top} {when}"
+    # a heat heads-up covers the run of hot days that starts on `pick`
+    span = [pick]
+    if kind == "heat":
+        for d in days[days.index(pick) + 1:]:
+            if d in hot and not covered(d):
+                span.append(d)
+            else:
+                break
+    facts = [f"Today is {_day(today.isoformat())}. This is "
+             + ("a same-day alert." if pick == days[0] else "an ADVANCE heads-up so people can prepare.")]
+    for d in span:
+        if d in fc:
+            facts.append(_wx_line(d, fc[d]))
+        facts += _fire_line(d, fire.get(d) or {})
+    if kind == "heat" and not any((fire.get(d) or {}).get("central_tfb") for d in span):
+        facts.append("The CFA declares Total Fire Bans the day before; follow the VicEmergency app.")
+    facts = "\n".join(facts)
+
+    when = _short_day(pick, today)
+    tops = [round(fc[d]["temperature_2m_max"]) for d in span if d in fc]
+    if kind == "fire":
+        f0 = danger_fire[pick]
+        title = (f"Total Fire Ban {when}" if f0.get("central_tfb")
+                 else f"{f0.get('central_rating')} fire danger {when}")
+        if pick in hot:
+            title = f"{round(hot[pick]['temperature_2m_max'])}°C & " + title
+    elif len(span) > 1:
+        title = (f"Heatwave ahead: up to {max(tops)}°C, "
+                 f"{datetime.strptime(span[0], '%Y-%m-%d').strftime('%a')}–"
+                 f"{datetime.strptime(span[-1], '%Y-%m-%d').strftime('%a')}")
     else:
-        title = f"Total Fire Ban {when}" if fire.get("central_tfb") else f"{fire.get('central_rating')} fire danger {when}"
-    if evening:
+        title = f"Extreme heat {when}: {tops[0]}°C" if tops else f"Extreme heat {when}"
+    if pick != days[0] and kind == "heat":
         title = "Heads-up: " + title
-    facts = _facts(key, when, wx, fire)
+
     try:
         caption = _claude(CAPTION_RULES, f"Write the caption.\n\n{facts}", max_tokens=1200)
         if len(caption) < 200:
@@ -208,10 +281,12 @@ def check(now=None):
         print(f"  using the simple alert caption ({exc})", file=sys.stderr)
         caption = _template(title, facts)
 
-    e = Event(id=f"alert-heads-up-{key}" if evening else f"alert-{key}",
-              approved="now" if config.ALERTS_AUTO else "no", category="info",
-              title=title, date=key, time="All day", venue="Melbourne & Victoria",
-              price=(f"Up to {top}" if top and hot else ""),
+    eid = ("alert-fire-" if kind == "fire" else "alert-heads-up-" if pick != days[0] else "alert-") \
+        + "-".join(span)
+    e = Event(id=eid, approved="now" if config.ALERTS_AUTO else "no", category="info",
+              title=title, date=pick, end_date=span[-1] if len(span) > 1 else "",
+              time="All day", venue="Melbourne & Victoria",
+              price=(f"Up to {max(tops)}°C" if tops and kind == "heat" else ""),
               details=("Picture idea: a very hot, sunny Melbourne summer day, people keeping cool "
                        "in the shade by the water with water bottles; no flames, no smoke."),
               format="photo", caption=caption, source="auto:safety-alert")

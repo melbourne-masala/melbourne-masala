@@ -79,6 +79,8 @@ POST_STYLE = os.environ.get("POST_STYLE", "festive").strip().lower() or "festive
 ALERTS = os.environ.get("ALERTS", "yes").strip().lower() not in ("no", "false", "0")
 ALERTS_AUTO = os.environ.get("ALERTS_AUTO", "yes").strip().lower() not in ("no", "false", "0")
 HEAT_ALERT_C = float(os.environ.get("HEAT_ALERT_C", "") or 36)
+# How many days ahead to warn about heat (fire bans are declared the day before).
+ALERT_DAYS_AHEAD = int(os.environ.get("ALERT_DAYS_AHEAD", "") or 3)
 
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
