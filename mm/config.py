@@ -73,6 +73,13 @@ MUSIC_START = float(os.environ.get("MUSIC_START", "8"))
 # Post look with a photo: "festive" (cream & maroon, default), "bold" or "classic"
 POST_STYLE = os.environ.get("POST_STYLE", "festive").strip().lower() or "festive"
 
+# --- Safety alerts (extreme heat, Total Fire Ban) ----------------------------
+# ALERTS: "no" switches them off. ALERTS_AUTO: "no" = wait for your approval instead of
+# posting straight away. HEAT_ALERT_C: forecast top (°C) that triggers a heat alert.
+ALERTS = os.environ.get("ALERTS", "yes").strip().lower() not in ("no", "false", "0")
+ALERTS_AUTO = os.environ.get("ALERTS_AUTO", "yes").strip().lower() not in ("no", "false", "0")
+HEAT_ALERT_C = float(os.environ.get("HEAT_ALERT_C", "") or 36)
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).

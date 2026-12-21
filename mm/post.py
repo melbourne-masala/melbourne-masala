@@ -108,6 +108,16 @@ def main():
     ap.add_argument("--limit", type=int, default=config.POSTS_PER_RUN)
     args = ap.parse_args()
 
+    # Safety alerts first: extreme heat / Total Fire Ban today (morning) or tomorrow (evening).
+    try:
+        from .alerts import check as safety_check
+        alert = safety_check()
+        if alert:
+            _summary(f"### Safety alert: {alert.title}\n\n"
+                     + ("Posting now.\n\n" if alert.approved == "now" else
+                        "Waiting for your approval in events.csv.\n\n"))
+    except Exception as exc:
+        print(f"  safety alert check failed: {exc}", file=sys.stderr)
     events = load_events()
     ready = ready_to_post(events)
     # Events set to format = reel wait (without blocking others) until there is music.

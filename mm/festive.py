@@ -698,7 +698,7 @@ def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter
         _date_pill(img, y + 16, when + (f"  ·  {area}" if area and len(when) < 26 else ""))
     price = _short_price(e)
     items = [("pin", _short_venue(e)), ("calendar", when.split(" · ")[0] if when else "Date in caption"),
-             ("ticket", price or "See caption")]
+             ("star", "Stay safe: see caption") if e.category == "info" else ("ticket", price or "See caption")]
     _info_bar(img, items)
     _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
