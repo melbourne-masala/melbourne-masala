@@ -27,12 +27,19 @@ jobs:
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      PHOTO_SOURCE: ${{ vars.PHOTO_SOURCE }}
+      OPENAI_IMAGE_MODEL: ${{ vars.OPENAI_IMAGE_MODEL }}
+      OPENAI_IMAGE_QUALITY: ${{ vars.OPENAI_IMAGE_QUALITY }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       IG_HANDLE: ${{ vars.IG_HANDLE || '@melbourne.masala' }}
       POSTS_PER_RUN: ${{ vars.POSTS_PER_RUN || '1' }}
       POST_AS_REEL: ${{ vars.POST_AS_REEL || 'no' }}
       POST_TO_STORY: ${{ vars.POST_TO_STORY || 'yes' }}
       SHOW_PHOTO_CREDIT: ${{ vars.SHOW_PHOTO_CREDIT || 'no' }}
+      REEL_CATEGORIES: ${{ vars.REEL_CATEGORIES || 'bollywood' }}
+      MUSIC_START: ${{ vars.MUSIC_START || '8' }}
+      POST_WINDOW_DAYS: ${{ vars.POST_WINDOW_DAYS || '30' }}
     steps:
       - uses: actions/checkout@v5
 
