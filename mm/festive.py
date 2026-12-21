@@ -555,3 +555,206 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path
+
+
+# =====================================================================================
+# Light design ("option A", Dec 2026): the picture stays clear. A light cream fade only
+# behind the header at the top, a Yatra One headline, a maroon date pill, and a slim
+# info bar at the bottom with the follow line.
+# =====================================================================================
+def yatra(size):
+    return ImageFont.truetype(str(FONTS / "YatraOne-Regular.ttf"), size)
+
+
+def marcellus(size):
+    return ImageFont.truetype(str(FONTS / "Marcellus-Regular.ttf"), size)
+
+
+def follow_font(size):
+    f = ImageFont.truetype(str(FONTS / "CormorantGaramond-Italic.ttf"), size)
+    try:
+        f.set_variation_by_axes([600])
+    except Exception:
+        pass
+    return f
+
+
+def _fade_top(img, clear_at, strength=0.93):
+    """Cream fade behind the header only, clear below `clear_at`."""
+    clear_at = int(min(H, clear_at))
+    ys = np.linspace(0, 1, clear_at)[:, None]
+    a = strength * (1 - ys * ys * (3 - 2 * ys)) * 255
+    layer = np.zeros((clear_at, W, 4), np.uint8)
+    layer[..., :3] = CREAM if len(CREAM) == 3 else CREAM[:3]
+    layer[..., 3] = np.repeat(a, W, 1).astype(np.uint8)
+    img.alpha_composite(Image.fromarray(layer, "RGBA"))
+
+
+def _soft_text(img, xy, text, font, fill, anchor="ma", halo=(255, 250, 240), blur=8):
+    """Text with a soft cream halo so it reads over any picture."""
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).text((xy[0] + 1, xy[1] + 2), text, font=font, fill=255, anchor=anchor)
+    halo_l = Image.new("RGBA", (W, H), halo + (0,))
+    halo_l.putalpha(m.filter(ImageFilter.GaussianBlur(blur)))
+    img.alpha_composite(halo_l)
+    ImageDraw.Draw(img).text(xy, text, font=font, fill=fill, anchor=anchor)
+
+
+def _header(img, kicker, counter=""):
+    """Skyline mark, MELBOURNE MASALA, gold rules, and the kicker pill (e.g. WHAT'S ON)."""
+    d = ImageDraw.Draw(img)
+    _skyline(d, W / 2, 50, MAROON, 2)
+    d.text((W / 2, 58), "MELBOURNE MASALA", font=marcellus(30), fill=MAROON, anchor="ma")
+    for x0, x1 in ((W / 2 - 250, W / 2 - 170), (W / 2 + 170, W / 2 + 250)):
+        d.line([(x0, 76), (x1, 76)], fill=GOLD, width=2)
+    k = kicker.upper()
+    kf = sans(22, "SemiBold")
+    kw = d.textlength(k, font=kf)
+    d.rounded_rectangle([W / 2 - kw / 2 - 30, 112, W / 2 + kw / 2 + 30, 150], radius=19,
+                        fill=PANEL, outline=GOLD, width=2)
+    d.text((W / 2, 131), k, font=kf, fill=MAROON, anchor="mm")
+    for sx in (-1, 1):
+        x = W / 2 + sx * (kw / 2 + 54)
+        d.polygon([(x, 124), (x + 7, 131), (x, 138), (x - 7, 131)], fill=GOLD)
+    if counter:
+        cf = sans(24, "SemiBold")
+        cw = d.textlength(counter, font=cf)
+        d.rounded_rectangle([W - 44 - cw - 32, 36, W - 44, 76], radius=20, fill=MAROON)
+        d.text((W - 44 - cw / 2 - 16, 56), counter, font=cf, fill=CREAM, anchor="mm")
+
+
+def _title_lines(text, max_lines=3, start=66, smallest=46):
+    d = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    for size in range(start, smallest - 1, -2):
+        f = yatra(size)
+        lines = _wrap(d, text, f, W - 150)
+        if len(lines) <= max_lines:
+            return f, lines
+    return f, lines[:max_lines]
+
+
+def _title(img, y, f, lines):
+    lh = int(f.size * 1.12)
+    for i, line in enumerate(lines):
+        _soft_text(img, (W / 2, y + i * lh), line, f, MAROON)
+    return y + len(lines) * lh
+
+
+def _date_pill(img, y, text):
+    d = ImageDraw.Draw(img)
+    tf = sans(26, "SemiBold")
+    while d.textlength(text, font=tf) > W - 220 and tf.size > 18:
+        tf = sans(tf.size - 1, "SemiBold")
+    tw = d.textlength(text, font=tf)
+    d.rounded_rectangle([W / 2 - tw / 2 - 26, y, W / 2 + tw / 2 + 26, y + 48], radius=24, fill=MAROON)
+    d.text((W / 2, y + 24), text, font=tf, fill=CREAM, anchor="mm")
+    return y + 48
+
+
+def _info_bar(img, items, footer=FOLLOW):
+    """Slim cream bar at the bottom: up to 3 (icon, text) items, then the follow line."""
+    top = H - 150
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([40, top, W - 40, H - 36], radius=26, fill=(0, 0, 0, 90))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12)))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([40, top, W - 40, H - 36], radius=26, fill=PANEL + (242,), outline=GOLD, width=2)
+    n = max(1, len(items))
+    cw = (W - 80) / n
+    for i, (kind, text) in enumerate(items):
+        tf = sans(25, "SemiBold")
+        while d.textlength(text, font=tf) > cw - 70 and tf.size > 18:
+            tf = sans(tf.size - 1, "SemiBold")
+        while d.textlength(text, font=tf) > cw - 70 and len(text) > 6:
+            text = text[:-2].rstrip() + "…"
+        tw = d.textlength(text, font=tf)
+        cx = 40 + cw * (i + 0.5)
+        x0 = cx - (tw + 40) / 2
+        img.alpha_composite(icon(kind, 30), (int(x0), top + 22))
+        d.text((x0 + 40, top + 37), text, font=tf, fill=INK, anchor="lm")
+        if i < n - 1:
+            d.line([(40 + cw * (i + 1), top + 18), (40 + cw * (i + 1), top + 56)], fill=GOLD, width=1)
+    d.line([(W / 2 - 200, top + 72), (W / 2 + 200, top + 72)], fill=GOLD, width=1)
+    d.text((W / 2, top + 94), footer, font=follow_font(28), fill=MAROON, anchor="mm")
+
+
+def _area(e: Event) -> str:
+    parts = [p.strip() for p in (e.venue or "").split(",") if p.strip()]
+    return parts[-1] if len(parts) > 1 else ""
+
+
+def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter="") -> Path:
+    img = _base(photo)
+    f, lines = _title_lines(e.title or "Melbourne Masala")
+    when = _when(e)
+    y_end = 168 + len(lines) * int(f.size * 1.12) + (64 if when else 0)
+    _fade_top(img, y_end + 150)
+    _header(img, CATEGORY_KICKER.get(e.category, "What's on"), counter)
+    y = _title(img, 168, f, lines)
+    if when:
+        area = _area(e)
+        _date_pill(img, y + 16, when + (f"  ·  {area}" if area and len(when) < 26 else ""))
+    price = _short_price(e)
+    items = [("pin", _short_venue(e)), ("calendar", when.split(" · ")[0] if when else "Date in caption"),
+             ("ticket", price or "See caption")]
+    _info_bar(img, items)
+    _credit(img, credit)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out_path, "JPEG", quality=92)
+    return out_path
+
+
+def render_cover(date_text: str, out_path: Path, photo, events, credit=None, counter="") -> Path:
+    img = _base(photo)
+    f, lines = _title_lines("This Weekend in Melbourne", max_lines=2, start=72)
+    y_end = 168 + len(lines) * int(f.size * 1.12) + 64
+    _fade_top(img, y_end + 150)
+    _header(img, "Weekend Guide", counter)
+    y = _title(img, 168, f, lines)
+    _date_pill(img, y + 16, date_text)
+    items = []
+    for e in events:
+        c = COVER_COLS.get(e.category)
+        if c and c not in items:
+            items.append(c)
+    items = items[:2] + [("calendar", f"{len(events)} picks inside")]
+    _info_bar(img, items)
+    _credit(img, credit)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out_path, "JPEG", quality=92)
+    return out_path
+
+
+def render_list(out_path: Path, photo, events, counter="") -> Path:
+    """'This Weekend's Picks': one cream row per event, over the softened picture."""
+    img = _base(photo).filter(ImageFilter.GaussianBlur(6))
+    _haze(img, solid_to=H, clear_at=H + 1, strength=0.5)
+    _header(img, "Weekend Guide", counter)
+    f, lines = _title_lines("This Weekend's Picks", max_lines=1, start=66)
+    y = _title(img, 168, f, lines) + 24
+    d = ImageDraw.Draw(img)
+    n = len(events)
+    avail = H - 170 - y
+    row_h = min(112, int(avail / max(1, n)) - 12)
+    tf, sf = sans(30 if row_h >= 100 else 26), sans(23 if row_h >= 100 else 21, "Regular")
+    for e in events:
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle([M + 10, y, W - M - 10, y + row_h], radius=row_h // 2.6,
+                                                fill=PANEL + (244,), outline=GOLD + (255,), width=2)
+        img.alpha_composite(layer)
+        d = ImageDraw.Draw(img)
+        isz = min(44, row_h - 40)
+        img.alpha_composite(icon(CATEGORY_ICON.get(e.category, "star"), isz), (M + 42, int(y + (row_h - isz) / 2)))
+        d.line([(M + 106, y + 18), (M + 106, y + row_h - 18)], fill=GOLD, width=1)
+        title = e.title
+        while d.textlength(title, font=tf) > W - 2 * M - 180 and len(title) > 8:
+            title = title[:-2].rstrip() + "…" if not title.endswith("…") else title[:-3].rstrip() + "…"
+        sub = " · ".join(x for x in [_when(e).split(" · ")[0], (e.venue or "").split(",")[0]] if x)
+        d.text((M + 130, y + row_h * 0.32), title, font=tf, fill=MAROON, anchor="lm")
+        d.text((M + 130, y + row_h * 0.70), sub, font=sf, fill=INK, anchor="lm")
+        y += row_h + 12
+    _date_pill(img, H - 140, "Swipe for the details  »")
+    ImageDraw.Draw(img).text((W / 2, H - 52), FOLLOW, font=follow_font(32), fill=MAROON, anchor="mm")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out_path, "JPEG", quality=92)
+    return out_path
