@@ -39,6 +39,7 @@ ALWAYS = ["Melbourne skyline", "Yarra River Melbourne", "Flinders Street Station
           "Federation Square Melbourne", "Melbourne tram", "Melbourne laneway",
           "Southbank Melbourne", "Docklands Melbourne", "St Kilda Melbourne",
           "Melbourne city", "Melbourne Australia", "Melbourne skyline night"]
+LAST_PICTURE_NOTE = ""  # what happened with the last picture, for the run summary
 RECENT = 40   # a photo is never reused within the last 40 photos used
 
 # A photo only counts if its description mentions one of these.
@@ -250,11 +251,23 @@ def background_for(e: Event):
         except Exception as exc:
             print(f"  could not download your photo: {exc}", file=sys.stderr)
             return None, None
+    global LAST_PICTURE_NOTE
+    LAST_PICTURE_NOTE = ""
+    if config.PHOTO_SOURCE == "ai" and not config.OPENAI_API_KEY:
+        LAST_PICTURE_NOTE = ("Real photo: PHOTO_SOURCE is 'ai' but the OPENAI_API_KEY secret "
+                             "is not reaching the robot (check its exact name under Repository secrets).")
+    elif config.PHOTO_SOURCE != "ai" and config.OPENAI_API_KEY:
+        LAST_PICTURE_NOTE = f"Real photo: the PHOTO_SOURCE variable is '{config.PHOTO_SOURCE}'."
+    elif not config.OPENAI_API_KEY:
+        LAST_PICTURE_NOTE = "Real photo: no OPENAI_API_KEY secret found, so AI pictures are off."
     if config.PHOTO_SOURCE == "ai" and config.OPENAI_API_KEY:
         try:
             from .ai_image import ai_background
-            return ai_background(e)
+            result = ai_background(e)
+            LAST_PICTURE_NOTE = "AI picture (OpenAI)."
+            return result
         except Exception as exc:
+            LAST_PICTURE_NOTE = f"Real photo, because the AI picture failed: {exc}"
             print(f"  AI picture failed ({exc}); using a real Melbourne photo instead",
                   file=sys.stderr)
     if not (config.PIXABAY_API_KEY or config.PEXELS_API_KEY):

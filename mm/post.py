@@ -17,6 +17,7 @@ from . import config
 from .captions import add_follow, reel_lines, write_caption
 from .events import archive_files, load_events, ready_to_post, save_events
 from .instagram import publish_photo, publish_reel, publish_story
+from . import photos as photos_mod
 from .photos import add_credit, background_for, mark_used
 from .bold import render_event
 from .poster import render, render_with_photo
@@ -215,7 +216,7 @@ def main():
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"
                  + (f"Reel with music ({music_label})\n\n" if reel_file else "Photo post\n\n")
-                 + ("AI picture (OpenAI), marked as AI for Instagram\n\n" if ai_used else "")
+                 + (f"**Picture:** {photos_mod.LAST_PICTURE_NOTE}\n\n" if photos_mod.LAST_PICTURE_NOTE else "")
                  + f"```\n{caption}\n```\n")
         if args.dry_run:
             continue
