@@ -250,6 +250,13 @@ def background_for(e: Event):
         except Exception as exc:
             print(f"  could not download your photo: {exc}", file=sys.stderr)
             return None, None
+    if config.PHOTO_SOURCE == "ai" and config.OPENAI_API_KEY:
+        try:
+            from .ai_image import ai_background
+            return ai_background(e)
+        except Exception as exc:
+            print(f"  AI picture failed ({exc}); using a real Melbourne photo instead",
+                  file=sys.stderr)
     if not (config.PIXABAY_API_KEY or config.PEXELS_API_KEY):
         return None, None
 

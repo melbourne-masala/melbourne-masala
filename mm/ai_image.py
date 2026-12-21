@@ -1,0 +1,156 @@
+"""AI background pictures from OpenAI, written from each post's own content.
+
+1. Claude reads the event (title, category, venue, details, date) and writes a scene
+   description: a recognisable Melbourne place that fits the event, the season and
+   time of day, the right mood (Bollywood party, temple festival, cricket...), with a
+   soft pastel sky in the top part for our headline, and no text or logos.
+2. OpenAI's image model paints it (portrait, photorealistic).
+3. The picture is saved in docs/ai/, so a preview run and the real post (and the
+   weekend carousel) all reuse the same picture: you only pay once per event.
+
+Every post made from an AI picture carries the IPTC "AI-generated" marker that
+Instagram reads, so it gets Instagram's AI label (their rules require it for
+realistic AI pictures; unlabelled ones stop being recommended)."""
+import base64
+import io
+import json
+import sys
+from datetime import date
+from pathlib import Path
+
+import requests
+from PIL import Image
+
+from . import config
+from .events import Event
+
+AI_DIR = config.ROOT / "docs" / "ai"
+API = "https://api.openai.com/v1/images/generations"
+
+SCENE_RULES = """You write prompts for an AI image model. The picture is the background of
+an Instagram post for Melbourne Masala, a page about events for the Indian community
+in Melbourne, Australia. Our headline, date ribbon and an info strip are added on top
+afterwards, so the picture itself must contain NO text.
+
+Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
+- is clearly Melbourne: show a real, recognisable Melbourne place that fits the event
+  (the venue itself if it is well known, otherwise its area or a fitting Melbourne
+  landmark: e.g. Docklands waterfront, Southbank and the Yarra at night, Flinders
+  Street Station, Federation Square, the MCG, Royal Botanic Gardens, a suburban
+  Hindu temple, Brighton bathing boxes). Describe the landmark accurately.
+- matches the event's mood: e.g. Bollywood party = festive lights, people dancing in
+  colourful Indian outfits; temple event = diyas, marigold garlands, devotees;
+  comedy = warm theatre or laneway evening; cricket/AFL = stadium buzz; deals =
+  bright, cheerful city shopping scene.
+- matches the date: Melbourne seasons are reversed (Dec-Feb summer, long golden
+  evenings; Jun-Aug winter). Christmas/New Year/Diwali/Holi touches only when they fit.
+- has warm golden-hour (or festive night) light, vivid but natural colours, and a
+  soft glowing pastel sky (lavender, rose, peach) filling the TOP 40% of the frame
+  with nothing busy there; the main scene sits in the lower 60%.
+- shows people only from behind or at a distance, no recognisable faces, no
+  celebrities or performers by name, no brand names.
+- ends with: "No text, no letters, no logos, no signs with words, no watermarks."
+
+Reply with the prompt only."""
+
+
+def _season(d: date | None) -> str:
+    if not d:
+        return ""
+    return {12: "summer", 1: "summer", 2: "summer", 3: "autumn", 4: "autumn", 5: "autumn",
+            6: "winter", 7: "winter", 8: "winter"}.get(d.month, "spring")
+
+
+def scene_prompt(e: Event) -> str:
+    """Claude writes the picture prompt from the post's content."""
+    facts = "\n".join(f"{k}: {v}" for k, v in [
+        ("Event", e.title), ("Category", e.category), ("Venue", e.venue),
+        ("Date", f"{e.date} ({e.event_date.strftime('%A %-d %B %Y')}, Melbourne {_season(e.event_date)})"
+         if e.event_date else ""),
+        ("Time", e.time), ("Details", e.details)] if v)
+    try:
+        import anthropic
+        msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+            model=config.CLAUDE_MODEL, max_tokens=600, system=SCENE_RULES,
+            messages=[{"role": "user", "content": facts}])
+        text = "".join(getattr(b, "text", "") for b in msg.content).strip()
+        if len(text) > 40:
+            return text
+    except Exception as exc:
+        print(f"  could not write the AI picture prompt with Claude ({exc}); using a simple one",
+              file=sys.stderr)
+    place = e.venue.split(",")[-1].strip() if e.venue else "Melbourne city"
+    return (f"Photorealistic portrait photo in Melbourne, Australia, near {place}, for an Indian "
+            f"community event: {e.title}. Warm golden-hour light, festive and colourful, people "
+            "seen from behind at a distance, soft glowing pastel lavender and peach sky filling the "
+            "top 40% of the frame, main scene in the lower 60%. No text, no letters, no logos, "
+            "no signs with words, no watermarks.")
+
+
+def generate(prompt: str) -> Image.Image:
+    r = requests.post(
+        API,
+        headers={"Authorization": f"Bearer {config.OPENAI_API_KEY}", "Content-Type": "application/json"},
+        json={"model": config.OPENAI_IMAGE_MODEL, "prompt": prompt, "n": 1,
+              "size": "1024x1536", "quality": config.OPENAI_IMAGE_QUALITY,
+              "output_format": "jpeg"},
+        timeout=300)
+    if r.status_code >= 400:
+        try:
+            msg = r.json().get("error", {}).get("message", r.text[:300])
+        except ValueError:
+            msg = r.text[:300]
+        raise RuntimeError(f"OpenAI image error {r.status_code}: {msg}")
+    b64 = r.json()["data"][0]["b64_json"]
+    return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+
+
+def _key(e: Event) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in (e.id or e.title))[:80]
+
+
+def cached_file(e: Event) -> Path:
+    return AI_DIR / f"{_key(e)}.jpg"
+
+
+def ai_background(e: Event):
+    """(image, credit) from OpenAI, reusing a picture already made for this event."""
+    path = cached_file(e)
+    if path.exists():
+        print(f"  AI picture: reusing {path.relative_to(config.ROOT)}")
+        img = Image.open(path).convert("RGB")
+    else:
+        prompt = scene_prompt(e)
+        print(f"  AI picture prompt: {prompt}")
+        img = generate(prompt)
+        AI_DIR.mkdir(parents=True, exist_ok=True)
+        img.save(path, "JPEG", quality=93)
+        path.with_suffix(".json").write_text(json.dumps(
+            {"event": e.title, "model": config.OPENAI_IMAGE_MODEL, "prompt": prompt}, indent=2))
+        print(f"  AI picture saved: {path.relative_to(config.ROOT)}")
+    img.info["ai"] = True
+    return img, {"id": f"ai-{_key(e)}", "name": "AI", "url": "", "site": "OpenAI", "ai": True}
+
+
+def ai_files(e: Event):
+    """The saved picture and prompt for this event (to commit them)."""
+    p = cached_file(e)
+    return [f for f in (p, p.with_suffix(".json")) if f.exists()]
+
+
+# IPTC "made with AI" marker (XMP), which Instagram reads to add its AI label.
+_XMP = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+ Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"/>
+</rdf:RDF></x:xmpmeta><?xpacket end="w"?>"""
+
+
+def mark_ai(path: Path):
+    """Re-save a finished JPEG with the IPTC AI-generated marker."""
+    try:
+        img = Image.open(path)
+        img.load()
+        img.convert("RGB").save(path, "JPEG", quality=92, xmp=_XMP.encode("utf-8"))
+    except Exception as exc:
+        print(f"  could not add the AI marker to {path.name}: {exc}", file=sys.stderr)

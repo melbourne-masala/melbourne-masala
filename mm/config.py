@@ -35,6 +35,13 @@ IG_POSTS_PER_ACCOUNT = int(os.environ.get("IG_POSTS_PER_ACCOUNT", "12"))
 
 # Background photos: free from Pixabay (key at pixabay.com/api/docs) and/or Pexels
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "").strip()
+# AI pictures from OpenAI (secret OPENAI_API_KEY). PHOTO_SOURCE: "ai" (default when the
+# key is set) or "photos" (free real photos from Pixabay). If OpenAI fails, real photos are used.
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "").strip()
+PHOTO_SOURCE = (os.environ.get("PHOTO_SOURCE", "").strip().lower()
+                or ("ai" if OPENAI_API_KEY else "photos"))
+OPENAI_IMAGE_MODEL = os.environ.get("OPENAI_IMAGE_MODEL", "").strip() or "gpt-image-2.6-sunburst"
+OPENAI_IMAGE_QUALITY = os.environ.get("OPENAI_IMAGE_QUALITY", "").strip() or "medium"
 PEXELS_API_KEY = os.environ.get("PEXELS_API_KEY", "").strip()
 USED_PHOTOS_JSON = ROOT / "data" / "used_photos.json"
 PHOTO_CACHE_JSON = ROOT / "data" / "photo_cache.json"   # Pixabay asks for 24h caching
@@ -49,8 +56,19 @@ POST_AS_REEL = os.environ.get("POST_AS_REEL", "no").strip().lower() or "no"
 # WEEKEND_REEL: "no" (default) = weekend carousel + photo Story of the cover.
 #               "yes" = also a walkthrough Reel with music, used as the Story.
 WEEKEND_REEL = os.environ.get("WEEKEND_REEL", "no").strip().lower() in ("yes", "true", "1", "auto")
+# Which events are posted as a Reel with music (the post, gently zooming; the Reel is
+# also shared to the Story). GitHub variable REEL_CATEGORIES, comma separated:
+#   bollywood (default) = Bollywood / desi music events
+#   or any categories: indian_music, comedy, temple, festival, cricket, afl, other
+#   all = every event (deals stay photos)      none = no Reels
+# One event can be forced in events.csv: format = reel (waits until there is music)
+# or format = photo.
+REEL_CATEGORIES = {c.strip().lower() for c in
+                   os.environ.get("REEL_CATEGORIES", "bollywood").split(",") if c.strip()}
 POST_TO_STORY = os.environ.get("POST_TO_STORY", "yes").strip().lower() not in ("no", "false", "0")
-REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "12"))
+REEL_SECONDS = int(os.environ.get("REEL_SECONDS", "15"))
+# Seconds into each song where the Reel's music starts (skips quiet intros).
+MUSIC_START = float(os.environ.get("MUSIC_START", "8"))
 
 # Post look with a photo: "festive" (cream & maroon, default), "bold" or "classic"
 POST_STYLE = os.environ.get("POST_STYLE", "festive").strip().lower() or "festive"

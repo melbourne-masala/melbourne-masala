@@ -20,7 +20,8 @@ from .instagram import publish_photo, publish_reel, publish_story
 from .photos import add_credit, background_for, mark_used
 from .bold import render_event
 from .poster import render, render_with_photo
-from .video import make_reel, make_story_image, music_for
+from .video import (is_bollywood, make_reel, make_story_image, mark_track_used,
+                    mood_for, music_for, next_track)
 
 
 def _git(*args):
@@ -75,7 +76,22 @@ def _video_urls(rel_path: str):
 
 
 def _wants_reel(e) -> bool:
+    """Every post when POST_AS_REEL is on; otherwise only Bollywood / desi music events."""
     return config.POST_AS_REEL not in ("no", "false", "0", "image", "photo")
+
+
+def _music_reel(e) -> bool:
+    """Should this event be a Reel with your music? (REEL_CATEGORIES, or format = reel)"""
+    fmt = e.format.strip().lower()
+    if fmt == "reel":
+        return True
+    if fmt == "photo" or e.category == "deal":
+        return False
+    cats = config.REEL_CATEGORIES
+    if "none" in cats:
+        return False
+    return ("all" in cats or (e.category or "other").lower() in cats
+            or ("bollywood" in cats and is_bollywood(e)))
 
 
 def _summary(text):
@@ -92,7 +108,14 @@ def main():
     args = ap.parse_args()
 
     events = load_events()
-    queue = ready_to_post(events)[: args.limit]
+    ready = ready_to_post(events)
+    # Events set to format = reel wait (without blocking others) until there is music.
+    waiting = [e for e in ready if e.format.strip().lower() == "reel"
+               and not e.image_url and next_track(mood_for(e)) is None]
+    for e in waiting:
+        print(f"Waiting for music in assets/music/: {e.title}")
+        _summary(f"Waiting for music in assets/music/ (format = reel): {e.title}\n")
+    queue = [e for e in ready if e not in waiting][: args.limit]
     if not queue:
         print("Nothing to post: no approved, upcoming, unposted events.")
         _summary("Nothing to post today: no approved, upcoming, unposted events in data/events.csv.")
@@ -103,7 +126,8 @@ def main():
         print(f"\n=== {e.title} ({e.date or 'no date'}) ===")
         caption = e.caption.replace("\\n", "\n").strip() if e.caption else write_caption(e)
         credit = None
-        reel_file = story_file = None
+        reel_file = story_file = used_music_file = None
+        music_label = ""
 
         if e.image_url:
             image_url, image_file = e.image_url, None
@@ -127,7 +151,29 @@ def main():
             image_url = None if args.dry_run else _public_url(rel)
             print(f"Image: {image_file}")
 
-            if _wants_reel(e) and e.format.strip().lower() != "photo":
+            if (not _wants_reel(e)) and _music_reel(e):
+                mood = mood_for(e)
+                track = next_track(mood)
+                if track is None:
+                    if e.format.strip().lower() == "reel":
+                        print(f"  format = reel but no music in assets/music/ yet: waiting")
+                        _summary(f"### Waiting: {e.title}\n\nSet to post as a Reel, but there is no "
+                                 f"music in assets/music/ yet. It will post once you add tracks.\n")
+                        continue
+                    print(f"  no {mood} music in assets/music/ yet: photo post")
+                else:
+                    try:
+                        out_mp4 = config.ROOT / f"docs/posts/{e.id}.mp4"
+                        reel_file = make_reel(image_file, track, out_mp4, config.REEL_SECONDS,
+                                              music_start=config.MUSIC_START)
+                        music_label = track.stem
+                        used_music_file = mark_track_used(track)
+                        print(f"Reel: {reel_file} (music: {music_label})")
+                    except Exception as exc:
+                        reel_file = None
+                        print(f"  could not make the Reel ({exc}); posting the photo instead",
+                              file=sys.stderr)
+            elif _wants_reel(e) and e.format.strip().lower() != "photo":
                 try:
                     import tempfile
                     tmp = Path(tempfile.mkdtemp())
@@ -152,17 +198,30 @@ def main():
                           file=sys.stderr)
             if config.POST_TO_STORY:
                 story_file = make_story_image(image_file, config.ROOT / f"docs/posts/{e.id}-story.jpg")
+        ai_used = bool(credit and credit.get("ai"))
+        if ai_used:
+            from .ai_image import ai_files, mark_ai
+            for f in (image_file, story_file):
+                if f:
+                    mark_ai(Path(f))
+            # Keep the AI picture (also after a preview), so the real post reuses it.
+            if config.IN_GITHUB_ACTIONS and ai_files(e):
+                try:
+                    _commit_and_push(ai_files(e), f"AI picture for {e.id}")
+                except Exception as exc:
+                    print(f"  could not save the AI picture: {exc}", file=sys.stderr)
         caption = add_follow(add_credit(caption, credit if config.SHOW_PHOTO_CREDIT else None))
         print(caption)
 
         _summary(f"### {'Preview' if args.dry_run else 'Posting'}: {e.title}\n\n"
                  + (f"Reel with music ({music_label})\n\n" if reel_file else "Photo post\n\n")
+                 + ("AI picture (OpenAI), marked as AI for Instagram\n\n" if ai_used else "")
                  + f"```\n{caption}\n```\n")
         if args.dry_run:
             continue
 
         try:
-            files = [f for f in (image_file, reel_file, story_file) if f]
+            files = [f for f in (image_file, reel_file, story_file, used_music_file) if f]
             if files:
                 _commit_and_push(files, f"Add post files for {e.id}")
                 _wait_until_public(image_url)

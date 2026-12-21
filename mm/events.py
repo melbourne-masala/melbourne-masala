@@ -41,7 +41,13 @@ class Event:
 
     @property
     def is_approved(self) -> bool:
-        return self.approved.strip().lower() in {"yes", "y", "true", "1"}
+        return self.approved.strip().lower() in {"yes", "y", "true", "1", "now"}
+
+    @property
+    def post_now(self) -> bool:
+        """approved = now: post at the next run, even if the event is more than
+        POST_WINDOW_DAYS away."""
+        return self.approved.strip().lower() == "now"
 
     @property
     def is_posted(self) -> bool:
@@ -219,8 +225,9 @@ def ready_to_post(events, today=None):
         if not e.is_approved or e.is_posted:
             continue
         d, last = e.event_date, e.last_date
-        if d is not None and ((last or d) < today or d > horizon):
+        if d is not None and ((last or d) < today or (d > horizon and not e.post_now)):
             continue
         ready.append(e)
-    ready.sort(key=lambda e: (e.event_date is not None, e.event_date or today))
+    # "now" rows first, then undated posts, then soonest events.
+    ready.sort(key=lambda e: (not e.post_now, e.event_date is not None, e.event_date or today))
     return ready

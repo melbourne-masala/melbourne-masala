@@ -76,8 +76,11 @@ def _save_posted(key, **fields):
 
 
 def _cover_event(key):
-    return Event(id=f"weekend-{key}", category="welcome", title="Melbourne skyline",
-                 venue="Melbourne CBD", photo="Melbourne skyline sunset")
+    return Event(id=f"weekend-{key}", category="welcome",
+                 title="This weekend in Melbourne: what's on for the Indian community",
+                 venue="Melbourne CBD", date=key if key[:4].isdigit() else "",
+                 photo="Melbourne skyline sunset",
+                 details="Weekend guide cover: a lively, colourful Melbourne city scene.")
 
 
 def _photos(chosen, key, folder, reuse=True):
@@ -91,7 +94,10 @@ def _photos(chosen, key, folder, reuse=True):
         meta = pdir / f"{i:02d}.json"
         if reuse and saved.exists():
             credit = json.loads(meta.read_text()) if meta.exists() else None
-            out.append((e, Image.open(saved).convert("RGB"), credit))
+            img = Image.open(saved).convert("RGB")
+            if credit and credit.get("ai"):
+                img.info["ai"] = True
+            out.append((e, img, credit))
             continue
         photo, credit = background_for(e)
         if credit:
@@ -236,6 +242,16 @@ def main():
         slides = _slides_for(pics, label, folder)
     else:
         slides = sorted(p for p in folder.glob("[0-9][0-9]-*.jpg")) or _slides_for(pics, label, folder)
+
+    if any(c and c.get("ai") for _, _, c in pics):
+        from .ai_image import AI_DIR, mark_ai
+        for sl in slides:
+            mark_ai(Path(sl))
+        if config.IN_GITHUB_ACTIONS and AI_DIR.exists():
+            try:
+                _commit_and_push(sorted(AI_DIR.glob("*")), f"AI pictures for weekend {key}")
+            except Exception as exc:
+                print(f"  could not save the AI pictures: {exc}", file=sys.stderr)
 
     story_video = reel_video
     if story_video is None and config.POST_TO_STORY and config.WEEKEND_REEL:

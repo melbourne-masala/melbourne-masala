@@ -49,15 +49,26 @@ def sans(size, weight="SemiBold"):
 # --- photo --------------------------------------------------------------------
 
 def warm(photo: Image.Image) -> Image.Image:
-    """Brighter, warmer, more colourful: the festive look, from a real photo."""
+    """Golden-hour look from a real photo: brighter, warmer, more colourful, with a
+    soft glow on the highlights."""
     p = photo.convert("RGB")
-    p = ImageEnhance.Color(p).enhance(1.28)
-    p = ImageEnhance.Contrast(p).enhance(1.06)
-    p = ImageEnhance.Brightness(p).enhance(1.05)
-    a = np.asarray(p).astype(np.int16)
-    a[..., 0] += 10   # a touch warmer
-    a[..., 2] -= 8
-    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    p = ImageEnhance.Color(p).enhance(1.32)
+    p = ImageEnhance.Contrast(p).enhance(1.04)
+    a = np.asarray(p).astype(np.float32)
+    lum = a.mean(axis=2, keepdims=True) / 255.0
+    a = a + (1 - lum) * 18                      # lift the shadows a little
+    a[..., 0] += 14 * lum[..., 0] + 4           # warm highlights
+    a[..., 1] += 5 * lum[..., 0]
+    a[..., 2] -= 10 * lum[..., 0]
+    base = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    # bloom: blurred bright areas, screened back on (done small, then scaled up)
+    small = base.resize((base.width // 4, base.height // 4))
+    bright = small.point(lambda v: max(0, v - 150) * 2.4).filter(ImageFilter.GaussianBlur(10))
+    bright = bright.resize(base.size, Image.BILINEAR)
+    b = np.asarray(base).astype(np.float32)
+    g = np.asarray(bright).astype(np.float32) * 0.45
+    out = 255 - (255 - b) * (255 - g) / 255
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
 def colourfulness(img: Image.Image) -> float:
@@ -69,13 +80,23 @@ def colourfulness(img: Image.Image) -> float:
 
 
 def _haze(img, solid_to, clear_at, strength=0.8):
+    """Soft pastel sunset sky at the top (lavender, rose, peach), fading into the photo,
+    so the headline sits on a glowing sky."""
     ys = np.arange(H, dtype=np.float32)
     a = np.clip((clear_at - ys) / max(1, clear_at - solid_to), 0, 1)
     a = a * a * (3 - 2 * a)
     a = np.where(ys < solid_to, 1.0, a) * strength
+    stops = [(0.0, (238, 220, 240)), (0.45, (252, 226, 232)), (0.8, (255, 238, 224)),
+             (1.0, (255, 246, 234))]
+    t = np.clip(ys / max(1, clear_at), 0, 1)
+    col = np.zeros((H, 3), np.float32)
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        m = (t >= t0) & (t <= t1)
+        k = ((t[m] - t0) / (t1 - t0))[:, None]
+        col[m] = np.array(c0) * (1 - k) + np.array(c1) * k
+    rgb = np.repeat(col[:, None, :], W, axis=1).astype(np.uint8)
     alpha = (np.repeat(a[:, None], W, axis=1) * 255).astype(np.uint8)
-    layer = Image.new("RGBA", (W, H), CREAM + (0,))
-    layer.putalpha(Image.fromarray(alpha, "L"))
+    layer = Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
     img.alpha_composite(layer)
 
 
@@ -170,39 +191,66 @@ def _glow_text(img, xy, text, font, fill, glow=(255, 248, 238), radius=7, anchor
     ImageDraw.Draw(img).text(xy, text, font=font, fill=fill, anchor=anchor)
 
 
+def _skyline(d, cx, base, color, w=3):
+    """Little line drawing of Melbourne's skyline: Arts Centre spire, Eureka Tower and towers."""
+    pts = [(-150, 0), (-150, -22), (-128, -22), (-128, -38), (-104, -38), (-104, -16), (-90, -16),
+           (-90, -50), (-66, -50), (-66, -28), (-50, -28), (-36, -30), (-28, -86), (-20, -30),
+           (-8, -30), (-8, -60), (6, -60), (6, -104), (14, -112), (22, -104), (22, -60),
+           (40, -60), (40, -40), (58, -40), (58, -70), (80, -70), (80, -34), (98, -34), (98, -48),
+           (120, -48), (120, -20), (150, -20), (150, 0)]
+    k = 0.5
+    d.line([(cx + x * k * 1.3, base + y * k) for x, y in pts], fill=color, width=w, joint="curve")
+
+
 def _brand(img, counter=""):
     d = ImageDraw.Draw(img)
-    f = serif(50, 800)
+    _skyline(d, W / 2, 74, MAROON)
+    f = serif(54, 600, italic=False)
     text = "Melbourne Masala"
-    tw = d.textlength(text, font=f)
-    x = (W - tw) / 2 + 26
-    # small saffron dot-ring mark before the name
-    cx, cy = x - 44, 66
-    for i in range(12):
-        a = math.radians(i * 30)
-        px, py = cx + 18 * math.cos(a), cy + 18 * math.sin(a)
-        d.ellipse([px - 3.4, py - 3.4, px + 3.4, py + 3.4], fill=SAFFRON)
-    d.ellipse([cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5], fill=SAFFRON)
-    _glow_text(img, (x, 34), text, f, MAROON)
+    _glow_text(img, (W / 2, 76), text, f, MAROON, anchor="ma")
     d = ImageDraw.Draw(img)
-    d.line([(W / 2 - 120, 108), (W / 2 + 120, 108)], fill=GOLD, width=3)
+    tw = d.textlength(text, font=f)
+    y = 112
+    for x0, x1 in ((W / 2 - tw / 2 - 150, W / 2 - tw / 2 - 22), (W / 2 + tw / 2 + 22, W / 2 + tw / 2 + 150)):
+        d.line([(x0, y), (x1, y)], fill=GOLD, width=3)
+    # maroon swoosh under the name
+    sw = Image.new("RGBA", (W * 2, 120), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sw)
+    sd.ellipse([W - 300, -150, W + 300, 70], outline=MAROON + (255,), width=7)
+    sd.rectangle([0, 0, W * 2, 30], fill=(0, 0, 0, 0))
+    sw = sw.resize((W, 60), Image.LANCZOS)
+    img.alpha_composite(sw, (0, 128))
     if counter:
-        cf = sans(30)
+        cf = serif(36, 600, italic=False)
         cw = d.textlength(counter, font=cf)
-        d.rounded_rectangle([W - M - cw - 36, 34, W - M, 88], radius=27, fill=MAROON)
-        d.text((W - M - cw - 18, 41), counter, font=cf, fill=CREAM)
+        d.rounded_rectangle([W - M - cw - 34, 36, W - M + 14, 96], radius=30, fill=MAROON)
+        d.text((W - M - cw / 2 - 10, 66), counter, font=cf, fill=CREAM, anchor="mm")
+
+
+def _leaf(d, x, y, flip=1):
+    """Small gold sprig of three leaves."""
+    for i, (dx, dy, r) in enumerate(((0, 0, 11), (-12 * flip, -9, 8), (-12 * flip, 9, 8))):
+        cx, cy = x + dx, y + dy
+        d.ellipse([cx - r, cy - r / 2.2, cx + r, cy + r / 2.2], fill=GOLD)
+    d.line([(x - 22 * flip, y), (x + 10 * flip, y)], fill=GOLD, width=3)
 
 
 def _pill(img, cy, text, font=None):
-    """Cream pill with a gold border, centred, holding a short italic label."""
-    font = font or serif(40, 600)
+    """Cream pill with a gold border and little gold sprigs, holding a short italic label."""
+    font = font or serif(44, 600)
     d = ImageDraw.Draw(img)
     tw = d.textlength(text, font=font)
-    w = tw + 120
+    w = tw + 150
     x0 = (W - w) / 2
-    d.rounded_rectangle([x0, cy - 36, x0 + w, cy + 36], radius=36, fill=PANEL, outline=GOLD, width=3)
-    for sx in (x0 + 34, x0 + w - 34):  # tiny gold diamonds
-        d.polygon([(sx, cy - 8), (sx + 8, cy), (sx, cy + 8), (sx - 8, cy)], fill=GOLD)
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle([x0 + 4, cy - 34, x0 + w + 4, cy + 44], radius=40,
+                                            fill=(120, 60, 40, 60))
+    img.alpha_composite(layer.filter(ImageFilter.GaussianBlur(6)))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([x0, cy - 38, x0 + w, cy + 38], radius=38, fill=PANEL, outline=GOLD, width=4)
+    d.rounded_rectangle([x0 + 7, cy - 31, x0 + w - 7, cy + 31], radius=31, outline=GOLD, width=1)
+    _leaf(d, x0 + 44, cy, 1)
+    _leaf(d, x0 + w - 44, cy, -1)
     d.text((W / 2, cy + 2), text, font=font, fill=INK, anchor="mm")
 
 
@@ -226,6 +274,16 @@ def _ribbon(img, cy, text, with_icon=True):
     d.text((tx, cy + 1), text, font=f, fill=CREAM, anchor="lm")
 
 
+def _headline_height(text, max_lines=3, start=104, smallest=58, max_h=360):
+    d = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    for size in range(start, smallest - 1, -4):
+        f = serif(size, 800)
+        lines = _wrap(d, text, f, W - 2 * M - 20)
+        if len(lines) <= max_lines and len(lines) * size * 1.06 <= max_h:
+            break
+    return len(lines[:max_lines]) * int(f.size * 1.06)
+
+
 def _headline(img, y, text, max_lines=3, start=104, smallest=58, max_h=360):
     d = ImageDraw.Draw(img)
     for size in range(start, smallest - 1, -4):
@@ -234,6 +292,13 @@ def _headline(img, y, text, max_lines=3, start=104, smallest=58, max_h=360):
         if len(lines) <= max_lines and len(lines) * size * 1.06 <= max_h:
             break
     lh = int(f.size * 1.06)
+    shadow = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(shadow)
+    for i, line in enumerate(lines[:max_lines]):
+        sd.text((W / 2 + 3, y + i * lh + 5), line, font=f, fill=110, anchor="ma")
+    layer = Image.new("RGBA", (W, H), (90, 20, 30, 0))
+    layer.putalpha(shadow.filter(ImageFilter.GaussianBlur(5)))
+    img.alpha_composite(layer)
     for i, line in enumerate(lines[:max_lines]):
         _glow_text(img, (W / 2, y + i * lh), line, f, MAROON, anchor="ma")
     return y + len(lines[:max_lines]) * lh
@@ -273,6 +338,93 @@ def _panel(img, rows, footer, bottom=H - 56):
     return top
 
 
+def _subtitle(img, y, text, max_lines=2):
+    """Italic line under the ribbon, with a small gold flourish beneath."""
+    d = ImageDraw.Draw(img)
+    for size in (42, 38, 34):
+        f = serif(size, 500)
+        lines = _wrap(d, text, f, W - 2 * M - 80)
+        if len(lines) <= max_lines:
+            break
+    lines = lines[:max_lines]
+    lh = int(f.size * 1.25)
+    for i, line in enumerate(lines):
+        _glow_text(img, (W / 2, y + i * lh), line, f, INK, anchor="ma", radius=9)
+    yy = y + len(lines) * lh + 18
+    fl = Image.new("RGBA", (W * 2, 60), (0, 0, 0, 0))
+    ImageDraw.Draw(fl).arc([W - 260, -40, W + 260, 50], 20, 160, fill=GOLD + (255,), width=6)
+    img.alpha_composite(fl.resize((W, 30), Image.LANCZOS), (0, int(yy)))
+    return yy + 30
+
+
+def _strip(img, cols, footer, bottom=H - 40):
+    """Cream strip of icon columns along the bottom, with pointed gold-edged ends,
+    and the follow line underneath. cols: [(icon kind, text), ...]"""
+    n = max(1, len(cols))
+    lab_f = serif(36 if n <= 3 else 31 if n == 4 else 28, 600, italic=False)
+    foot_f = serif(31, 600)
+    h = 262
+    top = bottom - h
+    x0, x1 = M - 20, W - M + 20
+    tip = 34
+    shape = [(x0 + tip, top), (x1 - tip, top), (x1, top + h / 2), (x1 - tip, bottom),
+             (x0 + tip, bottom), (x0, top + h / 2)]
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).polygon([(x + 4, y + 8) for x, y in shape], fill=(90, 40, 20, 90))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(10)))
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.polygon(shape, fill=PANEL + (246,))
+    ld.line(shape + [shape[0]], fill=GOLD + (255,), width=4, joint="curve")
+    inner = [(x0 + tip + 2, top + 9), (x1 - tip - 2, top + 9), (x1 - 12, top + h / 2),
+             (x1 - tip - 2, bottom - 9), (x0 + tip + 2, bottom - 9), (x0 + 12, top + h / 2)]
+    ld.line(inner + [inner[0]], fill=GOLD + (200,), width=1)
+    img.alpha_composite(layer)
+    d = ImageDraw.Draw(img)
+    cw = (x1 - x0 - 2 * tip) / n
+    body_bottom = bottom - 64
+    for i, (kind, text) in enumerate(cols):
+        cx = x0 + tip + cw * (i + 0.5)
+        img.alpha_composite(icon(kind, 58), (int(cx - 29), int(top + 26)))
+        lines = _wrap(d, text, lab_f, cw - 24)[:2]
+        lh = int(lab_f.size * 1.18)
+        ty = top + 100 + (2 - len(lines)) * lh / 2
+        for line in lines:
+            d.text((cx, ty), line, font=lab_f, fill=INK, anchor="ma")
+            ty += lh
+        if i < n - 1:
+            d.line([(x0 + tip + cw * (i + 1), top + 34), (x0 + tip + cw * (i + 1), body_bottom - 6)],
+                   fill=GOLD, width=2)
+    d.line([(W / 2 - 230, body_bottom + 4), (W / 2 + 230, body_bottom + 4)], fill=GOLD + (160,), width=1)
+    d.text((W / 2, bottom - 32), footer, font=foot_f, fill=MAROON, anchor="mm")
+    return top
+
+
+def _short_venue(e: Event) -> str:
+    v = (e.venue or "").strip()
+    if not v:
+        return "Melbourne"
+    parts = [p.strip() for p in v.split(",") if p.strip()]
+    name = parts[0]
+    # a street address first? use the suburb instead
+    if name[:1].isdigit() and len(parts) > 1:
+        name = parts[-1]
+    return name[:44]
+
+
+def _short_price(e: Event) -> str:
+    p = (e.price or "").strip()
+    if not p:
+        return ""
+    p = p.split("·")[0].split("(")[0].strip().rstrip(",;")
+    return p if p.lower() != "free" else "Free entry"
+
+
+def _time_short(e: Event) -> str:
+    when = _when(e)
+    return when.replace(" · ", "\n", 1) if when else "Date TBC"
+
+
 def _credit(img, credit):
     if credit and credit.get("name") and config.SHOW_PHOTO_CREDIT:
         d = ImageDraw.Draw(img)
@@ -283,7 +435,9 @@ def _credit(img, credit):
 
 
 def _base(photo):
-    return _cover(warm(photo), W, H).convert("RGBA")
+    # AI pictures already have the golden-hour look; real photos get it added.
+    graded = photo.convert("RGB") if photo.info.get("ai") else warm(photo)
+    return _cover(graded, W, H).convert("RGBA")
 
 
 def _when(e: Event) -> str:
@@ -303,25 +457,25 @@ FOLLOW = f"Follow {config.IG_HANDLE} for more"
 
 def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter="") -> Path:
     img = _base(photo)
-    _haze(img, solid_to=330, clear_at=720)
-    _brand(img, counter)
-    _pill(img, 178, CATEGORY_KICKER.get(e.category, "What's on"))
-    y = _headline(img, 240, e.title or "Melbourne Masala")
+    title = e.title or "Melbourne Masala"
     when = _when(e)
+    line = next((w_ for w_ in (why or []) if w_), "")
+    # Work out where the text ends, so the pastel sky covers all of it.
+    y_end = 290 + _headline_height(title, max_h=330) + (140 if when else 0) + (130 if line else 0)
+    _haze(img, solid_to=y_end - 80, clear_at=y_end + 170, strength=0.9)
+    _brand(img, counter)
+    _pill(img, 226, CATEGORY_KICKER.get(e.category, "What's on"))
+    y = _headline(img, 290, title, max_h=330)
     if when:
-        _ribbon(img, y + 84, when)
-    body = serif(36, 500)
-    rows = []
-    if e.venue:
-        rows.append(("pin", e.venue, body))
-    long_time = e.time if len(e.time) > 22 else ""
-    if long_time:
-        rows.append(("calendar", long_time, body))
-    if e.price:
-        rows.append(("ticket", e.price, body))
-    for w_ in (why or [])[:1]:
-        rows.append(("sparkle", w_, body))
-    _panel(img, rows or [("sparkle", "See you there!", body)], FOLLOW)
+        _ribbon(img, y + 70, when)
+        y += 140
+    if line:
+        _subtitle(img, y + 14, line)
+    price = _short_price(e)
+    cols = [("pin", _short_venue(e)),
+            ("ticket", price) if price else ("calendar", when.split(" · ")[0] or "Date in caption"),
+            (CATEGORY_ICON.get(e.category, "star"), "Details in caption")]
+    _strip(img, cols, FOLLOW)
     _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
@@ -333,13 +487,19 @@ SPICE = {"indian_music": "desi music", "comedy": "comedy", "temple": "temple eve
          "deal": "deals"}
 
 
+COVER_COLS = {"indian_music": ("music", "Desi Music"), "comedy": ("mic", "Comedy Nights"),
+              "temple": ("diya", "Temple & Culture"), "festival": ("sparkle", "Festivals"),
+              "cricket": ("ball", "Cricket"), "afl": ("ball", "Footy"),
+              "other": ("star", "City Fun")}
+
+
 def render_cover(date_text: str, out_path: Path, photo, events, credit=None, counter="") -> Path:
     img = _base(photo)
-    _haze(img, solid_to=380, clear_at=800)
+    _haze(img, solid_to=640, clear_at=900, strength=0.9)
     _brand(img, counter)
-    _pill(img, 178, "Weekend Guide")
-    y = _headline(img, 236, "This Weekend in Melbourne", max_lines=2, start=110)
-    _ribbon(img, y + 86, date_text)
+    _pill(img, 226, "Weekend Guide")
+    y = _headline(img, 290, "This Weekend in Melbourne", max_lines=2, start=116)
+    _ribbon(img, y + 70, date_text)
     kinds = []
     for e in events:
         k = SPICE.get(e.category)
@@ -347,10 +507,14 @@ def render_cover(date_text: str, out_path: Path, photo, events, credit=None, cou
             kinds.append(k)
     sub = (", ".join(kinds[:3]) + " & more") if kinds else "Things to do all weekend"
     sub = sub[0].upper() + sub[1:] + "."
-    _glow_text(img, (W / 2, y + 172), sub, serif(40, 500), INK, anchor="ma")
-    body = serif(38, 600)
-    _panel(img, [("sparkle", f"{len(events)} handpicked things to do", body),
-                 ("calendar", "Swipe for dates, places & prices", serif(34, 500))], FOLLOW)
+    _subtitle(img, y + 154, sub, max_lines=1)
+    cols = []
+    for e in events:
+        c = COVER_COLS.get(e.category)
+        if c and c not in cols:
+            cols.append(c)
+    cols = cols[:4] + [("calendar", f"{len(events)} Picks Inside")]
+    _strip(img, cols, FOLLOW)
     _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
@@ -362,8 +526,8 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
     img = _base(photo).filter(ImageFilter.GaussianBlur(6))
     _haze(img, solid_to=H, clear_at=H + 1, strength=0.55)
     _brand(img, counter)
-    _pill(img, 178, "Weekend Guide")
-    y = _headline(img, 236, "This Weekend's Picks", max_lines=1, start=96, max_h=120) + 26
+    _pill(img, 226, "Weekend Guide")
+    y = _headline(img, 290, "This Weekend's Picks", max_lines=1, start=96, max_h=120) + 26
     d = ImageDraw.Draw(img)
     n = len(events)
     avail = H - 170 - y
