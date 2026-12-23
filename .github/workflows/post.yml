@@ -44,6 +44,8 @@ jobs:
       ALERTS_AUTO: ${{ vars.ALERTS_AUTO || 'yes' }}
       HEAT_ALERT_C: ${{ vars.HEAT_ALERT_C || '36' }}
       ALERT_DAYS_AHEAD: ${{ vars.ALERT_DAYS_AHEAD || '3' }}
+      BUNDLES: ${{ vars.BUNDLES || 'yes' }}
+      BUNDLE_MIN: ${{ vars.BUNDLE_MIN || '2' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -73,4 +75,5 @@ jobs:
           path: |
             docs/posts/*.jpg
             docs/posts/*.mp4
+            docs/groups/**/*.jpg
           if-no-files-found: ignore
