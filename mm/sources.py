@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from . import config
-from .events import Event, is_duplicate, today_melbourne
+from .events import Event, fill_blanks, find_duplicate, is_duplicate, today_melbourne
 from .extract import extract_events
 from .read_instagram import ReaderError, download_image, recent_posts
 from .read_web import fetch, fingerprint, json_ld_events, links, page_text
@@ -101,9 +101,19 @@ def read_instagram_source(src, seen, known):
         for n, item in enumerate(items):
             e = _to_event(item, f"ig-{post['id']}-{n}", f"instagram:{handle}", handle,
                           src["category"], post["permalink"])
-            if _in_range(e) and not is_duplicate(e, known + added):
-                added.append(e)
+            if _in_range(e):
+                _add_or_merge(e, known, added)
     return added
+
+
+def _add_or_merge(e, known, added):
+    """New item: add it. Same sale or event found again this run: keep one row, filling in
+    any details the first post was missing."""
+    dup = find_duplicate(e, known + added)
+    if dup is None:
+        added.append(e)
+    elif any(dup is a for a in added):
+        fill_blanks(dup, e)
 
 
 MAX_FOLLOWED_LINKS = 25
@@ -153,8 +163,8 @@ def read_website_source(src, seen, known):
         for item in items:
             e = _to_event(item, f"web-{_short_id(url, item['title'], item['date'])}",
                           f"website:{domain}", credit, src["category"], page_url)
-            if _in_range(e) and not is_duplicate(e, known + added):
-                added.append(e)
+            if _in_range(e):
+                _add_or_merge(e, known, added)
     return added
 
 

@@ -1,0 +1,130 @@
+"""Group posts: approved items of the same kind on the same day become ONE carousel
+(a cover + one slide per item) instead of many separate posts.
+
+- deals / sales on the same start date -> one "Sales" carousel
+- Indian movies released on the same date -> one "New desi movies" carousel
+- events on the same weekday (Mon-Thu) -> one "What's on" carousel
+  (Fri-Sun events already go in the Thursday weekend carousel)
+Community notices and safety alerts are never grouped. At most 9 items (Instagram's
+limit is 10 pictures, one of them the cover). BUNDLE_MIN (default 2) sets how many
+items it takes to group them; BUNDLES = no switches grouping off."""
+import sys
+
+from . import config
+from .events import Event
+
+MAX_ITEMS = 9
+
+
+def group_of(e: Event):
+    c = (e.category or "").lower()
+    if c in ("info", "welcome") or e.format.strip().lower() == "reel" or e.image_url:
+        return None
+    if c == "deal":
+        return "deal"
+    if c == "movie":
+        return "movie"
+    return "event"
+
+
+def find_bundle(ready):
+    """If the next item to post has same-day siblings of its kind, return them all."""
+    if not config.BUNDLES or not ready:
+        return None
+    first = ready[0]
+    g = group_of(first)
+    if not g or not first.event_date:
+        return None
+    if g == "event" and first.event_date.weekday() >= 4:   # Fri-Sun: weekend carousel
+        return None
+    items = [e for e in ready if group_of(e) == g and e.date == first.date]
+    return items[:MAX_ITEMS] if len(items) >= max(2, config.BUNDLE_MIN) else None
+
+
+def headline(kind, items):
+    d = items[0].event_date
+    if kind == "deal":
+        if (d.month, d.day) == (12, 26):
+            return "Boxing Day Sales", "Deal alert"
+        return f"{len(items)} Sales & Deals", "Deal alert"
+    if kind == "movie":
+        return "New Desi Movies", "Desi cinema"
+    return f"What's On {d.strftime('%a %-d %b')}", "What's on"
+
+
+def date_text(kind, items):
+    d = items[0].event_date
+    day = d.strftime("%a %-d %b")
+    if kind == "deal":
+        ends = {e.last_date for e in items if e.last_date and e.last_date != d}
+        return f"From {day}" if ends else day
+    if kind == "movie":
+        return f"In cinemas {day}"
+    return day
+
+
+def cover_event(kind, items):
+    title, _ = headline(kind, items)
+    names = "; ".join(e.title for e in items)
+    scene = {"deal": "Cover of a carousel of several sales. One generous, styled arrangement mixing "
+                     f"one or two products from each of these sales: {names}.",
+             "movie": "Picture idea: a glamorous Melbourne cinema foyer at night with popcorn and "
+                      "a festive Indian movie-night mood; no posters with words.",
+             "event": "Picture idea: a lively Melbourne evening with colourful lights and people "
+                      "enjoying themselves."}[kind]
+    return Event(id=f"group-{kind}-{items[0].date}", category={"deal": "deal", "movie": "movie"}.get(kind, "other"),
+                 title=f"{title} in Melbourne", date=items[0].date, venue="Melbourne", details=scene)
+
+
+GROUP_PROMPT = """You write one Instagram caption for Melbourne Masala ({handle}), a page for
+Melbourne's Indian community. It goes with a carousel: a cover, then one slide per item.
+
+Rules:
+- First line: a catchy hook naming what this is and the day (one or two emoji).
+- Then each item, numbered with 1️⃣ 2️⃣ 3️⃣..., in the order given: its name on one line, then one
+  line with the key facts (offer or price, suburb, dates and times). Use ONLY the facts given.
+- For sales: end with "Offers can change or sell out, so check before you go."
+- For sales, also add the line "Pictures are illustrative, not actual stock."
+- Never drop a condition or exclusion stated in the facts (limits, exclusions, "while stock lasts").
+- Then: "Save this post and share it with your shopping/movie/weekend crew 👇" (pick one).
+- A blank line, then 8 to 12 hashtags including #MelbourneMasala #Melbourne #DesiMelbourne.
+- Never tag or mention any account, organiser or website. Plain text, under 2,000 characters.
+Reply with the caption only."""
+
+
+def template_caption(kind, items, title, when):
+    keys = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"]
+    parts = [f"{title} in Melbourne ✨ {when}", ""]
+    for k, e in zip(keys, items):
+        span = e.pretty_date() if not e.end_date else f"{e.pretty_date()} to {e.last_date.strftime('%a %-d %b')}"
+        parts += [f"{k} {e.title}", " · ".join(x for x in [e.price, e.venue, span, e.time] if x), ""]
+    if kind == "deal":
+        parts.append("Offers can change or sell out, so check before you go.")
+        parts.append("Pictures are illustrative, not actual stock.")
+    parts += ["Save this post and share it with your crew 👇", "",
+              "#MelbourneMasala #Melbourne #DesiMelbourne #MelbourneDeals #WhatsOnMelbourne"]
+    return "\n".join(parts)
+
+
+def write_caption(kind, items):
+    from .captions import _tidy
+    title, _ = headline(kind, items)
+    when = date_text(kind, items)
+    facts = [f"Carousel: {title} ({when})", ""]
+    for i, e in enumerate(items, 1):
+        span = e.pretty_date() if not e.end_date else f"{e.pretty_date()} to {e.last_date.strftime('%a %-d %b %Y')}"
+        facts.append(f"{i}. {e.title} | offer/price: {e.price or ''} | {e.venue or ''} | {span} | "
+                     f"{e.time or ''} | {e.details or ''}")
+    if config.ANTHROPIC_API_KEY:
+        try:
+            import anthropic
+            msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+                model=config.CLAUDE_MODEL, max_tokens=1800,
+                system=GROUP_PROMPT.format(handle=config.IG_HANDLE),
+                messages=[{"role": "user", "content": "Write the caption.\n\n" + "\n".join(facts)}])
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+            if text.strip():
+                return _tidy(text)
+        except Exception as exc:
+            print(f"Claude caption failed ({exc}); using template.", file=sys.stderr)
+    return template_caption(kind, items, title, when)

@@ -16,7 +16,7 @@ import requests
 from . import config
 from .captions import add_follow, reel_lines, write_caption
 from .events import archive_files, load_events, ready_to_post, save_events
-from .instagram import publish_photo, publish_reel, publish_story
+from .instagram import publish_carousel, publish_photo, publish_reel, publish_story
 from . import photos as photos_mod
 from .photos import add_credit, background_for, mark_used
 from .bold import render_event
@@ -102,6 +102,122 @@ def _summary(text):
             f.write(text + "\n")
 
 
+def _post_group(items, dry_run=False) -> bool:
+    """Post several same-day items as one carousel: a cover, then one slide per item."""
+    from .bundle import cover_event, date_text, group_of, headline, write_caption as group_caption
+    from .festive import render_event as festive_event, render_group_cover
+    kind = group_of(items[0])
+    title, kicker = headline(kind, items)
+    when = date_text(kind, items)
+    key = f"{kind}-{items[0].date}"
+    folder = f"docs/groups/{key}"
+    total = len(items) + 1
+    print(f"\n=== Group post: {title} ({len(items)} items) ===")
+    ai_any, credits, rels = False, [], []
+
+    def _picture(ev):
+        """The AI picture (one retry). Stops the group rather than use an unrelated photo."""
+        img, cr = background_for(ev)
+        if config.PHOTO_SOURCE == "ai" and not (cr and cr.get("ai")):
+            time.sleep(0 if dry_run else 20)
+            img, cr = background_for(ev)
+            if not (cr and cr.get("ai")):
+                raise RuntimeError(photos_mod.LAST_PICTURE_NOTE or "no AI picture")
+        return img, cr
+
+    # Make every picture first and save them, so a retry never pays for the same one twice.
+    cover = cover_event(kind, items)
+    try:
+        for ev in [cover, *items]:
+            _picture(ev)
+    except Exception as exc:
+        print(f"Group post held: {exc}", file=sys.stderr)
+        _summary(f"### Not posted: {title}\n\nA picture could not be made, so nothing was posted. "
+                 f"It will try again at the next run.\n\n**Reason:** {exc}\n")
+        from .ai_image import AI_DIR
+        if config.IN_GITHUB_ACTIONS and AI_DIR.exists():
+            _commit_and_push(sorted(AI_DIR.glob("*")), f"AI pictures for {key}")
+        return False
+    photo, credit = background_for(cover)
+    notes = [f"Cover: {photos_mod.LAST_PICTURE_NOTE}"]
+    if photo is None:
+        from PIL import Image
+        photo = Image.new("RGB", (1080, 1350), (240, 220, 200))
+    rel = f"{folder}/00-cover.jpg"
+    render_group_cover(title, kicker, when, config.ROOT / rel, photo, items, kind=kind,
+                       credit=credit if config.SHOW_PHOTO_CREDIT else None, counter=f"1/{total}")
+    rels.append(rel)
+    credits.append(credit)
+    for i, e in enumerate(items, start=2):
+        photo, credit = background_for(e)
+        notes.append(f"{e.title[:40]}: {photos_mod.LAST_PICTURE_NOTE}")
+        if photo is None:
+            from PIL import Image
+            photo = Image.new("RGB", (1080, 1350), (240, 220, 200))
+        rel = f"{folder}/{i - 1:02d}-{e.id[:40]}.jpg"
+        why = [e.details] if e.details else []
+        festive_event(e, config.ROOT / rel, photo, credit if config.SHOW_PHOTO_CREDIT else None,
+                      why=why, counter=f"{i}/{total}")
+        rels.append(rel)
+        credits.append(credit)
+    story_rel = f"{folder}/story.jpg"
+    story_file = make_story_image(config.ROOT / rels[0], config.ROOT / story_rel) if config.POST_TO_STORY else None
+    ai_any = any(c and c.get("ai") for c in credits)
+    if ai_any:
+        from .ai_image import AI_DIR, mark_ai
+        for r in rels + ([story_rel] if story_file else []):
+            mark_ai(config.ROOT / r)
+    caption = add_follow(group_caption(kind, items))
+    print(caption)
+    _summary(f"### {'Preview' if dry_run else 'Posting'}: {title} (carousel of {total})\n\n"
+             + "\n".join(f"- {e.title}" for e in items) + "\n\n**Pictures:**\n"
+             + "\n".join(f"- {n}" for n in notes) + f"\n\n```\n{caption}\n```\n")
+    if config.IN_GITHUB_ACTIONS and ai_any and AI_DIR.exists():
+        try:
+            _commit_and_push(sorted(AI_DIR.glob("*")), f"AI pictures for {key}")
+        except Exception as exc:
+            print(f"  could not save the AI pictures: {exc}", file=sys.stderr)
+    if dry_run:
+        return True
+    try:
+        files = [config.ROOT / r for r in rels] + ([story_file] if story_file else [])
+        _commit_and_push(files, f"Add group post files for {key}")
+        urls = [_public_url(r) for r in rels]
+        for u in urls:
+            _wait_until_public(u)
+        result = publish_carousel(urls, caption)
+    except Exception as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        _summary(f"**Group post failed:** {exc}\n")
+        return False
+    if story_file:
+        try:
+            publish_story(image_url=_public_url(story_rel))
+            _summary("Cover shared to Story.\n")
+        except Exception as exc:
+            _summary(f"Story failed (the post itself is fine): {exc}\n")
+    if config.IN_GITHUB_ACTIONS:
+        _git("pull", "--rebase", "--autostash", "--quiet")
+    latest = load_events()
+    ids = {e.id for e in items}
+    now = datetime.now(config.TZ).isoformat(timespec="minutes")
+    for row in latest:
+        if row.id in ids:
+            row.posted, row.ig_media_id, row.posted_at = "yes", result["id"], now
+    save_events(latest)
+    changed = [config.EVENTS_CSV, *archive_files()]
+    for c in credits:
+        if c:
+            mark_used(c["id"])
+    changed.append(config.USED_PHOTOS_JSON)
+    if config.PHOTO_CACHE_JSON.exists():
+        changed.append(config.PHOTO_CACHE_JSON)
+    _commit_and_push(changed, f"Posted group {key}")
+    print(f"Posted! {result.get('permalink', '')}")
+    _summary(f"Posted: {result.get('permalink') or result['id']}\n")
+    return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="make images and captions only")
@@ -126,7 +242,21 @@ def main():
     for e in waiting:
         print(f"Waiting for music in assets/music/: {e.title}")
         _summary(f"Waiting for music in assets/music/ (format = reel): {e.title}\n")
-    queue = [e for e in ready if e not in waiting][: args.limit]
+    ready = [e for e in ready if e not in waiting]
+    # Same-day items of one kind (e.g. several Boxing Day sales) go out as ONE carousel.
+    from .bundle import find_bundle
+    group = find_bundle(ready)
+    if group:
+        ok = _post_group(group, args.dry_run)
+        if not ok and not args.dry_run:
+            sys.exit(1)
+        ready = [e for e in ready if all(e.id != g.id for g in group)]
+        args.limit -= 1
+        if args.limit <= 0:
+            return
+    queue = ready[: args.limit]
+    if not queue and group:
+        return
     if not queue:
         print("Nothing to post: no approved, upcoming, unposted events.")
         _summary("Nothing to post today: no approved, upcoming, unposted events in data/events.csv.")

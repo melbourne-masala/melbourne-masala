@@ -15,7 +15,7 @@ import base64
 import io
 import json
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import requests
@@ -40,8 +40,7 @@ Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
   Hindu temple, Brighton bathing boxes). Describe the landmark accurately.
 - matches the event's mood: e.g. Bollywood party = festive lights, people dancing in
   colourful Indian outfits; temple event = diyas, marigold garlands, devotees;
-  comedy = warm theatre or laneway evening; cricket/AFL = stadium buzz; deals =
-  bright, cheerful city shopping scene.
+  comedy = warm theatre or laneway evening; cricket/AFL = stadium buzz.
 - matches the date: Melbourne seasons are reversed (Dec-Feb summer, long golden
   evenings; Jun-Aug winter). Christmas/New Year/Diwali/Holi touches only when they fit.
 - has warm golden-hour (or festive night) light, vivid but natural colours, and a
@@ -52,6 +51,45 @@ Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
 - ends with: "No text, no letters, no logos, no signs with words, no watermarks."
 
 Reply with the prompt only."""
+
+
+DEAL_RULES = """You are the art director for Melbourne Masala, an Instagram page for Melbourne's
+Indian community. Write ONE prompt (80-140 words) for an AI image model. The picture is the
+background of a SALE or OFFER slide; our headline, dates and offer badge go on top later.
+
+The picture must tell someone scrolling past WHAT IS ON SALE within one second:
+- The products are the hero: large, sharp, abundant and beautifully styled in the middle of
+  the frame. Work out the products from the facts, e.g. furniture = a styled sofa, armchair,
+  mirror and rug; pots and plants = glazed pots and lush greenery; linen = stacked folded
+  sheets, towels and a made bed; fashion and footwear = colourful racks and rows of shoes;
+  beauty and bags = unbranded cosmetics, brushes and handbags; homeware = cookware, plates
+  and glassware; restaurant offer = the dish itself; flights = a plane window view.
+- Show only product types named in the facts. If the facts are vague, keep to the general type.
+- Style: premium retail campaign photography, photorealistic, crisp, rich colour.
+- NO city skyline, river, landmark, temple or party. A sale is about the products.
+- Festive touches (ribbons, baubles, gift boxes) only as small accents and only around Christmas.
+- Portrait. Top 35% is a clean, plain, light backdrop for the headline. Products fill the middle.
+  The bottom 20% is simple (table top or floor), because an info bar covers it.
+- No people, or only hands or a shopper from behind. No price tags, brand names or packaging text.
+- If earlier pictures are listed, make this one clearly different: another backdrop colour,
+  camera angle, setting and arrangement, even for the same kind of product.
+- Ends with: "No text, no letters, no numbers, no logos, no price tags, no watermarks."
+Reply with the prompt only."""
+
+RECENT_SHOWN = 10
+
+
+def _recent_scenes():
+    """Openings of the latest picture prompts, so the next picture looks different."""
+    rows = []
+    for f in AI_DIR.glob("*.json"):
+        try:
+            d = json.loads(f.read_text())
+            rows.append((d.get("made", ""), d.get("prompt", "")[:260]))
+        except (OSError, ValueError):
+            continue
+    rows.sort()
+    return [t for _, t in rows[-RECENT_SHOWN:] if t]
 
 
 def _season(d: date | None) -> str:
@@ -67,11 +105,16 @@ def scene_prompt(e: Event) -> str:
         ("Event", e.title), ("Category", e.category), ("Venue", e.venue),
         ("Date", f"{e.date} ({e.event_date.strftime('%A %-d %B %Y')}, Melbourne {_season(e.event_date)})"
          if e.event_date else ""),
-        ("Time", e.time), ("Details", e.details)] if v)
+        ("Time", e.time), ("Offer", e.price if e.category == "deal" else ""),
+        ("Details", e.details)] if v)
+    recent = _recent_scenes()
+    if recent:
+        facts += "\n\nEarlier pictures (make this one clearly different):\n" + "\n".join(f"- {t}" for t in recent)
     try:
         import anthropic
         msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
-            model=config.CLAUDE_MODEL, max_tokens=600, system=SCENE_RULES,
+            model=config.CLAUDE_MODEL, max_tokens=600,
+            system=DEAL_RULES if e.category == "deal" else SCENE_RULES,
             messages=[{"role": "user", "content": facts}])
         text = "".join(getattr(b, "text", "") for b in msg.content).strip()
         if len(text) > 40:
@@ -79,6 +122,11 @@ def scene_prompt(e: Event) -> str:
     except Exception as exc:
         print(f"  could not write the AI picture prompt with Claude ({exc}); using a simple one",
               file=sys.stderr)
+    if e.category == "deal":
+        return (f"Premium retail campaign photograph, photorealistic, portrait. The products on sale are "
+                f"the hero, large and beautifully styled in the middle of the frame: {e.title}. "
+                "Clean plain light backdrop in the top 35%, simple surface in the bottom 20%. No city "
+                "skyline, no people. No text, no letters, no numbers, no logos, no price tags, no watermarks.")
     place = e.venue.split(",")[-1].strip() if e.venue else "Melbourne city"
     return (f"Photorealistic portrait photo in Melbourne, Australia, near {place}, for an Indian "
             f"community event: {e.title}. Warm golden-hour light, festive and colourful, people "
@@ -126,7 +174,8 @@ def ai_background(e: Event):
         AI_DIR.mkdir(parents=True, exist_ok=True)
         img.save(path, "JPEG", quality=93)
         path.with_suffix(".json").write_text(json.dumps(
-            {"event": e.title, "model": config.OPENAI_IMAGE_MODEL, "prompt": prompt}, indent=2))
+            {"event": e.title, "model": config.OPENAI_IMAGE_MODEL, "prompt": prompt,
+             "made": datetime.now(config.TZ).isoformat(timespec="seconds")}, indent=2))
         print(f"  AI picture saved: {path.relative_to(config.ROOT)}")
     img.info["ai"] = True
     return img, {"id": f"ai-{_key(e)}", "name": "AI", "url": "", "site": "OpenAI", "ai": True}

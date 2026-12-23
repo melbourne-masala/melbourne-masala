@@ -82,6 +82,11 @@ HEAT_ALERT_C = float(os.environ.get("HEAT_ALERT_C", "") or 36)
 # How many days ahead to warn about heat (fire bans are declared the day before).
 ALERT_DAYS_AHEAD = int(os.environ.get("ALERT_DAYS_AHEAD", "") or 3)
 
+# --- Group posts --------------------------------------------------------------
+# Same-day items of one kind (sales, movies, weekday events) become one carousel.
+BUNDLES = os.environ.get("BUNDLES", "yes").strip().lower() not in ("no", "false", "0")
+BUNDLE_MIN = int(os.environ.get("BUNDLE_MIN", "") or 2)
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).

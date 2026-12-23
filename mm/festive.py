@@ -5,6 +5,8 @@ carousel (cover, picks list, one slide per event)."""
 import math
 from pathlib import Path
 
+import re
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
@@ -411,7 +413,7 @@ def _short_venue(e: Event) -> str:
     # a street address first? use the suburb instead
     if name[:1].isdigit() and len(parts) > 1:
         name = parts[-1]
-    return name[:44]
+    return _place(name)[:44] or "Melbourne"
 
 
 def _short_price(e: Event) -> str:
@@ -605,10 +607,10 @@ def _soft_text(img, xy, text, font, fill, anchor="ma", halo=(255, 250, 240), blu
 def _header(img, kicker, counter=""):
     """Skyline mark, MELBOURNE MASALA, gold rules, and the kicker pill (e.g. WHAT'S ON)."""
     d = ImageDraw.Draw(img)
-    _skyline(d, W / 2, 50, MAROON, 2)
-    d.text((W / 2, 58), "MELBOURNE MASALA", font=marcellus(30), fill=MAROON, anchor="ma")
+    _skyline(d, W / 2, 62, MAROON, 2)
+    d.text((W / 2, 66), "MELBOURNE MASALA", font=marcellus(30), fill=MAROON, anchor="ma")
     for x0, x1 in ((W / 2 - 250, W / 2 - 170), (W / 2 + 170, W / 2 + 250)):
-        d.line([(x0, 76), (x1, 76)], fill=GOLD, width=2)
+        d.line([(x0, 84), (x1, 84)], fill=GOLD, width=2)
     k = kicker.upper()
     kf = sans(22, "SemiBold")
     kw = d.textlength(k, font=kf)
@@ -680,9 +682,44 @@ def _info_bar(img, items, footer=FOLLOW):
     d.text((W / 2, top + 94), footer, font=follow_font(28), fill=MAROON, anchor="mm")
 
 
+def _place(text: str) -> str:
+    """'Dandenong South VIC 3175 (next door to ...)' -> 'Dandenong South'."""
+    t = re.sub(r"\([^)]*\)?", "", text or "")
+    t = re.sub(r"\b(VIC|Victoria|Australia)\b\.?", "", t, flags=re.I)
+    t = re.sub(r"\b\d{4}\b", "", t)
+    return " ".join(t.replace(" ,", ",").split()).strip(" ,-–")
+
+
 def _area(e: Event) -> str:
-    parts = [p.strip() for p in (e.venue or "").split(",") if p.strip()]
+    parts = [_place(p) for p in (e.venue or "").split(",") if _place(p)]
     return parts[-1] if len(parts) > 1 else ""
+
+
+def _offer(price: str) -> str:
+    """Short badge text taken word for word from the offer: 'Up to 80% off'. '' if none fits."""
+    p = (price or "").strip()
+    m = re.search(r"(?:up to |extra |further )?\d+% off", p, re.I)
+    text = m.group(0) if m else re.split(r"[;·(,]", p)[0].strip()
+    return text[:1].upper() + text[1:] if 0 < len(text) <= 26 else ""
+
+
+def _offer_badge(img, text):
+    """Large maroon and gold offer label sitting just above the info bar."""
+    if not text:
+        return
+    size = 54
+    d = ImageDraw.Draw(img)
+    while d.textlength(text, font=sans(size, "SemiBold")) > W - 260 and size > 34:
+        size -= 2
+    f = sans(size, "SemiBold")
+    tw, h, bottom = d.textlength(text, font=f), size + 44, H - 178
+    box = [W / 2 - tw / 2 - 44, bottom - h, W / 2 + tw / 2 + 44, bottom]
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([box[0], box[1] + 8, box[2], box[3] + 8], radius=h / 2, fill=(0, 0, 0, 120))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(12)))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle(box, radius=h / 2, fill=MAROON, outline=GOLD, width=4)
+    d.text((W / 2, bottom - h / 2), text, font=f, fill=CREAM, anchor="mm")
 
 
 def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter="") -> Path:
@@ -699,6 +736,11 @@ def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter
     price = _short_price(e)
     items = [("pin", _short_venue(e)), ("calendar", when.split(" · ")[0] if when else "Date in caption"),
              ("star", "Stay safe: see caption") if e.category == "info" else ("ticket", price or "See caption")]
+    if e.category == "deal":
+        n, _, total = counter.partition("/")
+        cue = "See caption" if not counter else "Save this post" if n == total else "Swipe for more"
+        items = [("pin", _area(e) or _short_venue(e)), items[1], ("star", cue)]
+        _offer_badge(img, _offer(e.price))
     _info_bar(img, items)
     _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -757,6 +799,31 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
         y += row_h + 12
     _date_pill(img, H - 140, "Swipe for the details  »")
     ImageDraw.Draw(img).text((W / 2, H - 52), FOLLOW, font=follow_font(32), fill=MAROON, anchor="mm")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(out_path, "JPEG", quality=92)
+    return out_path
+
+
+def render_group_cover(title: str, kicker: str, date_text: str, out_path: Path, photo, items,
+                       kind="event", credit=None, counter="") -> Path:
+    """Cover slide of a same-day group carousel (e.g. Boxing Day Sales)."""
+    img = _base(photo)
+    f, lines = _title_lines(title, max_lines=2, start=76)
+    y_end = 168 + len(lines) * int(f.size * 1.12) + 64
+    _fade_top(img, y_end + 150)
+    _header(img, kicker, counter)
+    y = _title(img, 168, f, lines)
+    _date_pill(img, y + 16, date_text)
+    places = {_area(e) or _short_venue(e) for e in items}
+    if kind == "deal":
+        pct = [int(x) for e in items for x in re.findall(r"(\d+)% off", e.price or "", re.I)]
+        _offer_badge(img, f"Up to {max(pct)}% off" if pct else "")
+    word = {"deal": "sales", "movie": "movies"}.get(kind, "picks")
+    icon_kind = {"deal": "tag", "movie": "ticket"}.get(kind, "star")
+    _info_bar(img, [(icon_kind, f"{len(items)} {word} inside"),
+                    ("pin", f"{len(places)} suburbs" if len(places) > 1 else (next(iter(places)) or "Melbourne")),
+                    ("star", "Swipe for details")])
+    _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path

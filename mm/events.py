@@ -4,6 +4,7 @@ You approve a post by setting the `approved` column to `yes` (its own post and t
 weekend roundup) or `weekend` (only in the weekend roundup).
 The robot fills in `posted`, `ig_media_id` and `posted_at` after posting."""
 import csv
+import re
 from dataclasses import dataclass, field, asdict, fields
 from datetime import date, datetime, timedelta
 
@@ -196,19 +197,53 @@ def _norm(title: str) -> str:
     return " ".join("".join(c if c.isalnum() else " " for c in title.lower()).split())
 
 
-def is_duplicate(new: Event, existing) -> bool:
-    """Same date and a very similar title = the same event from another source."""
+def _address_key(venue: str) -> str:
+    """'352-356 Huntingdale Rd, Oakleigh South' -> '352-356 huntingdale' (street number + name)."""
+    m = re.search(r"\b(\d+[a-z]?(?:\s*[-–]\s*\d+[a-z]?)?)\s+([a-z]{3,})", (venue or "").lower())
+    if not m:
+        return ""
+    number = m.group(1).replace("–", "-").replace(" ", "")
+    return number + " " + m.group(2)
+
+
+def _overlap(a: Event, b: Event) -> bool:
+    if not (a.event_date and b.event_date):
+        return False
+    return a.event_date <= (b.last_date or b.event_date) and b.event_date <= (a.last_date or a.event_date)
+
+
+def find_duplicate(new: Event, existing):
+    """The existing item that is the same event or sale, or None:
+    same date and a very similar title, or (for deals) the same street address on
+    overlapping dates, e.g. one warehouse sale announced by several posts."""
     from difflib import SequenceMatcher
     a = _norm(new.title)
+    addr = _address_key(new.venue)
     for e in existing:
         if e.id == new.id:
-            return True
+            return e
+        if addr and "deal" in (new.category, e.category) and new.category == e.category \
+                and _address_key(e.venue) == addr and _overlap(new, e):
+            return e
         if e.date != new.date or not e.date:
             continue
         b = _norm(e.title)
         if a and b and (a in b or b in a or SequenceMatcher(None, a, b).ratio() > 0.75):
-            return True
-    return False
+            return e
+    return None
+
+
+def is_duplicate(new: Event, existing) -> bool:
+    return find_duplicate(new, existing) is not None
+
+
+def fill_blanks(target: Event, extra: Event):
+    """Copy details the first find was missing (offer, time, link, longer details)."""
+    for f in ("price", "time", "ticket_url", "end_date", "image_url"):
+        if not getattr(target, f) and getattr(extra, f):
+            setattr(target, f, getattr(extra, f))
+    if len(extra.details or "") > len(target.details or ""):
+        target.details = extra.details
 
 
 def today_melbourne() -> date:

@@ -30,7 +30,8 @@ Australia-wide sales that work in Victoria. Only include a deal that has a clear
 (a start date, an end date, "today", "this weekend" or "this week"). For a deal: date = \
 the start date, or the post date if it is already running; end_date = the last day if \
 stated; price = the offer (e.g. "50% off", "$10 biryani"); venue = the store, restaurant \
-and suburb, or "Online"; details = the key conditions.
+and suburb, or "Online"; details = the key conditions \
+and exclusions; title = short, product first, max 45 characters (e.g. "Infinity Furniture Sale").
 3. INDIAN MOVIE RELEASES in Melbourne cinemas (category "movie"): date = release date, \
 venue = the cinema or chain.
 4. IMPORTANT COMMUNITY NOTICES for Indians in Victoria (category "info"): Indian consulate \
