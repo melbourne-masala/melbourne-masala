@@ -77,6 +77,10 @@ The picture must tell someone scrolling past WHAT IS ON SALE within one second:
 Reply with the prompt only."""
 
 RECENT_SHOWN = 10
+MIN_PROMPT = 200   # shorter than this = cut off
+# Always added by the code, so it can never be lost from the prompt.
+NO_TEXT = ("IMPORTANT: the picture contains no signs, banners, posters or labels, and no words, "
+           "letters, numbers, prices, percentages, logos or watermarks anywhere.")
 
 
 def _recent_scenes():
@@ -113,12 +117,13 @@ def scene_prompt(e: Event) -> str:
     try:
         import anthropic
         msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
-            model=config.CLAUDE_MODEL, max_tokens=600,
+            model=config.CLAUDE_MODEL, max_tokens=3000,
             system=DEAL_RULES if e.category == "deal" else SCENE_RULES,
             messages=[{"role": "user", "content": facts}])
         text = "".join(getattr(b, "text", "") for b in msg.content).strip()
-        if len(text) > 40:
-            return text
+        if len(text) > MIN_PROMPT and getattr(msg, "stop_reason", "") != "max_tokens":
+            return text + "\n\n" + NO_TEXT
+        raise ValueError("the description was cut off")
     except Exception as exc:
         print(f"  could not write the AI picture prompt with Claude ({exc}); using a simple one",
               file=sys.stderr)
@@ -153,6 +158,37 @@ def generate(prompt: str) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
 
 
+def _shows_offer(img: Image.Image) -> bool:
+    """True if the picture has painted-in numbers, prices or offers, which could contradict
+    the real offer. If the check itself fails, the picture is accepted."""
+    try:
+        import anthropic
+        small = img.copy()
+        small.thumbnail((1000, 1000))
+        buf = io.BytesIO()
+        small.convert("RGB").save(buf, "JPEG", quality=85)
+        msg = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY).messages.create(
+            model=config.CLAUDE_MODEL, max_tokens=1000,
+            messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.b64encode(buf.getvalue()).decode()}},
+                {"type": "text", "text": "Is there any readable price, percentage, number or discount "
+                                         "offer in this picture? Answer only YES or NO."}]}])
+        answer = "".join(getattr(b, "text", "") for b in msg.content).strip().upper()
+        return answer.startswith("YES")
+    except Exception as exc:
+        print(f"  could not check the picture for numbers: {exc}", file=sys.stderr)
+        return False
+
+
+def _cut_off(path: Path) -> bool:
+    """A saved picture whose description was cut off (it can contain made-up signs)."""
+    try:
+        return len(json.loads(path.with_suffix(".json").read_text()).get("prompt", "")) < MIN_PROMPT
+    except (OSError, ValueError):
+        return False
+
+
 def _key(e: Event) -> str:
     return "".join(c if c.isalnum() or c in "-_" else "-" for c in (e.id or e.title))[:80]
 
@@ -164,13 +200,18 @@ def cached_file(e: Event) -> Path:
 def ai_background(e: Event):
     """(image, credit) from OpenAI, reusing a picture already made for this event."""
     path = cached_file(e)
-    if path.exists():
+    if path.exists() and not (e.category == "deal" and _cut_off(path)):
         print(f"  AI picture: reusing {path.relative_to(config.ROOT)}")
         img = Image.open(path).convert("RGB")
     else:
         prompt = scene_prompt(e)
         print(f"  AI picture prompt: {prompt}")
         img = generate(prompt)
+        if e.category == "deal" and _shows_offer(img):
+            print("  the picture has a made-up price or offer in it: making another one")
+            img = generate(prompt)
+            if _shows_offer(img):
+                raise RuntimeError("the AI picture kept showing a made-up price or offer")
         AI_DIR.mkdir(parents=True, exist_ok=True)
         img.save(path, "JPEG", quality=93)
         path.with_suffix(".json").write_text(json.dumps(
