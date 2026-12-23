@@ -296,7 +296,17 @@ def main():
 
     if config.POST_TO_STORY:
         try:
-            _post_story(story_video, slides, folder, key)
+            if story_video is not None:
+                _post_story(story_video, slides, folder, key)
+            else:   # every slide, drawn with "Tap" instead of "Swipe"
+                from . import festive, stories
+                festive.CUE = "Tap"
+                try:
+                    story_slides = _slides_for(pics, label, folder / "story")
+                finally:
+                    festive.CUE = "Swipe"
+                is_ai = any(c and c.get("ai") for _, _, c in pics)
+                stories.share(f"weekend-{key}", story_slides, ai=is_ai)
             print("Shared to Story.")
             _summary("Shared to Story.\n")
         except Exception as exc:

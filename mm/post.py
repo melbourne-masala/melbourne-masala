@@ -160,12 +160,10 @@ def _post_group(items, dry_run=False) -> bool:
                       why=why, counter=f"{i}/{total}")
         rels.append(rel)
         credits.append(credit)
-    story_rel = f"{folder}/story.jpg"
-    story_file = make_story_image(config.ROOT / rels[0], config.ROOT / story_rel) if config.POST_TO_STORY else None
     ai_any = any(c and c.get("ai") for c in credits)
     if ai_any:
         from .ai_image import AI_DIR, mark_ai
-        for r in rels + ([story_rel] if story_file else []):
+        for r in rels:
             mark_ai(config.ROOT / r)
     caption = add_follow(group_caption(kind, items))
     print(caption)
@@ -180,7 +178,7 @@ def _post_group(items, dry_run=False) -> bool:
     if dry_run:
         return True
     try:
-        files = [config.ROOT / r for r in rels] + ([story_file] if story_file else [])
+        files = [config.ROOT / r for r in rels]
         _commit_and_push(files, f"Add group post files for {key}")
         urls = [_public_url(r) for r in rels]
         for u in urls:
@@ -190,12 +188,6 @@ def _post_group(items, dry_run=False) -> bool:
         print(f"FAILED: {exc}", file=sys.stderr)
         _summary(f"**Group post failed:** {exc}\n")
         return False
-    if story_file:
-        try:
-            publish_story(image_url=_public_url(story_rel))
-            _summary("Cover shared to Story.\n")
-        except Exception as exc:
-            _summary(f"Story failed (the post itself is fine): {exc}\n")
     if config.IN_GITHUB_ACTIONS:
         _git("pull", "--rebase", "--autostash", "--quiet")
     latest = load_events()
@@ -213,6 +205,13 @@ def _post_group(items, dry_run=False) -> bool:
     if config.PHOTO_CACHE_JSON.exists():
         changed.append(config.PHOTO_CACHE_JSON)
     _commit_and_push(changed, f"Posted group {key}")
+    if config.POST_TO_STORY:   # after the post is recorded, so a Story problem can't cause a re-post
+        try:
+            from .stories import share_group
+            _summary(f"{share_group(key)} slides shared to the Story.\n")
+        except Exception as exc:
+            print(f"  Story problem: {exc}", file=sys.stderr)
+            _summary(f"Story problem (the post itself is fine): {exc}\n")
     print(f"Posted! {result.get('permalink', '')}")
     _summary(f"Posted: {result.get('permalink') or result['id']}\n")
     return True

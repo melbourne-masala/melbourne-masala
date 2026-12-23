@@ -87,6 +87,8 @@ ALERT_DAYS_AHEAD = int(os.environ.get("ALERT_DAYS_AHEAD", "") or 3)
 BUNDLES = os.environ.get("BUNDLES", "yes").strip().lower() not in ("no", "false", "0")
 BUNDLE_MIN = int(os.environ.get("BUNDLE_MIN", "") or 2)
 
+STORY_PAUSE = 3   # seconds between Story frames, keeps them in order
+
 # --- Posting rules ---------------------------------------------------------
 POSTS_PER_RUN = int(os.environ.get("POSTS_PER_RUN", "1"))
 # Only post events happening within this many days (closer events go first).

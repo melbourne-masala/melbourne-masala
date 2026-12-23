@@ -145,8 +145,8 @@ def _tall_frame(post_jpg: Path, label: str | None = None, reel: bool = False) ->
     return bg
 
 
-def make_story_image(post_jpg: Path, out_jpg: Path) -> Path:
-    frame = _tall_frame(post_jpg, label="NEW ON MELBOURNE MASALA")
+def make_story_image(post_jpg: Path, out_jpg: Path, label="NEW ON MELBOURNE MASALA") -> Path:
+    frame = _tall_frame(post_jpg, label=label)
     out_jpg.parent.mkdir(parents=True, exist_ok=True)
     frame.save(out_jpg, "JPEG", quality=92)
     return out_jpg

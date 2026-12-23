@@ -566,6 +566,9 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
 # behind the header at the top, a Yatra One headline, a maroon date pill, and a slim
 # info bar at the bottom with the follow line.
 # =====================================================================================
+CUE = "Swipe"   # "Tap" while drawing Story versions of the slides
+
+
 def yatra(size):
     return ImageFont.truetype(str(FONTS / "YatraOne-Regular.ttf"), size)
 
@@ -738,7 +741,7 @@ def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter
              ("star", "Stay safe: see caption") if e.category == "info" else ("ticket", price or "See caption")]
     if e.category == "deal":
         n, _, total = counter.partition("/")
-        cue = "See caption" if not counter else "Save this post" if n == total else "Swipe for more"
+        cue = "See caption" if not counter else ("See our post" if CUE == "Tap" else "Save this post") if n == total else f"{CUE} for more"
         items = [("pin", _area(e) or _short_venue(e)), items[1], ("star", cue)]
         _offer_badge(img, _offer(e.price))
     _info_bar(img, items)
@@ -797,7 +800,7 @@ def render_list(out_path: Path, photo, events, counter="") -> Path:
         d.text((M + 130, y + row_h * 0.32), title, font=tf, fill=MAROON, anchor="lm")
         d.text((M + 130, y + row_h * 0.70), sub, font=sf, fill=INK, anchor="lm")
         y += row_h + 12
-    _date_pill(img, H - 140, "Swipe for the details  »")
+    _date_pill(img, H - 140, f"{CUE} for the details  »")
     ImageDraw.Draw(img).text((W / 2, H - 52), FOLLOW, font=follow_font(32), fill=MAROON, anchor="mm")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
@@ -822,7 +825,7 @@ def render_group_cover(title: str, kicker: str, date_text: str, out_path: Path, 
     icon_kind = {"deal": "tag", "movie": "ticket"}.get(kind, "star")
     _info_bar(img, [(icon_kind, f"{len(items)} {word} inside"),
                     ("pin", f"{len(places)} suburbs" if len(places) > 1 else (next(iter(places)) or "Melbourne")),
-                    ("star", "Swipe for details")])
+                    ("star", f"{CUE} for details")])
     _credit(img, credit)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
