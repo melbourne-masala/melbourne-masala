@@ -1,13 +1,14 @@
-"""Share every slide of a carousel to the Story, in order, one Story frame per slide.
+"""Keeps the Story in sync with the post: every slide, same pictures, same order.
 
-Used by the group posts (mm.post) and the weekend carousel (mm.weekend).
-Run by hand (workflow "Add slides to Story") it adds the slides of the latest group post
-that are not in the Story yet:  python -m mm.stories
-
-data/stories.json remembers what was shared, so a second run never repeats a slide."""
+Every kind of post (single, group carousel, weekend carousel, Reel) goes through here.
+Frames are first written down in data/stories.json as waiting, and crossed off one by one as
+Instagram accepts them. Anything left over after an error is added automatically at the next
+posting run, or straight away with the workflow "Add slides to Story"
+(python -m mm.stories). Nothing is ever shared twice."""
 import json
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import config
@@ -23,22 +24,23 @@ def _load():
         return {}
 
 
-def _tap_version(slide: Path, folder: Path, events, total: int):
+def _tap_version(slide: Path, key: str, slides, events):
     """The slide drawn again saying 'Tap' instead of 'Swipe' (in a Story, swiping leaves it).
     Returns None when it can't be redrawn for free; the original slide is used then."""
     from PIL import Image
     from . import festive
-    from .ai_image import AI_DIR, cached_file, mark_ai
+    from .ai_image import cached_file
     from .bundle import cover_event, date_text, group_of, headline
     number, _, eid = slide.stem.partition("-")
     n = int(number) + 1
     by_id = {e.id[:40]: e for e in events}
-    items = [by_id[p.stem.partition("-")[2]] for p in slide_files(folder)[1:]
+    total, folder = len(slides), slide.parent
+    items = [by_id[p.stem.partition("-")[2]] for p in slides[1:]
              if p.stem.partition("-")[2] in by_id]
     if len(items) != total - 1:
         return None
     kind = group_of(items[0])
-    e = cover_event(kind, items) if n == 1 else by_id[eid]
+    e = cover_event(kind, items, key) if n == 1 else by_id[eid]
     pic = cached_file(e)
     if not pic.exists():
         return None
@@ -58,96 +60,114 @@ def _tap_version(slide: Path, folder: Path, events, total: int):
     return out
 
 
-def slide_files(folder: Path):
-    return sorted(folder.glob("[0-9][0-9]-*.jpg"))
+def _save(data, message):
+    from .post import _commit_and_push
+    STORIES_JSON.write_text(json.dumps(data, indent=1))
+    _commit_and_push([STORIES_JSON], message)
+
+
+def _publish(rel, kind):
+    from .instagram import publish_story
+    from .post import _public_url, _wait_until_public
+    url = _public_url(rel)
+    _wait_until_public(url)
+    publish_story(**{"video_url" if kind == "video" else "image_url": url})
+
+
+def _drain(key) -> int:
+    """Share the waiting frames of one post in order. Raises if some are still left."""
+    data = _load()
+    entry = data["_waiting"][key]
+    total, problem = entry["total"], None
+    while entry["frames"]:
+        rel, kind = entry["frames"][0]
+        try:
+            try:
+                _publish(rel, kind)
+            except Exception as exc:
+                print(f"  Story frame failed once ({exc}); trying again", file=sys.stderr)
+                time.sleep(config.STORY_RETRY)
+                _publish(rel, kind)
+        except Exception as exc:          # stop here so the slides stay in order
+            problem = str(exc)
+            break
+        entry["frames"].pop(0)
+        time.sleep(config.STORY_PAUSE)
+    left = len(entry["frames"])
+    if not left:
+        data["_waiting"].pop(key)
+        data[key] = total
+    _save(data, f"Story for {key}: {total - left} of {total} shared")
+    if problem:
+        raise RuntimeError(f"{total - left} of {total} shared so far ({problem}). The rest will be "
+                           "added at the next posting run, or run 'Add slides to Story' now.")
+    return total
+
+
+def share_files(key: str, frames) -> int:
+    """frames: [(repo path, 'image' or 'video'), ...], already pushed. Returns how many are shared."""
+    data = _load()
+    data.setdefault("_waiting", {})[key] = {
+        "at": datetime.now(config.TZ).isoformat(timespec="minutes"),
+        "total": len(frames), "frames": [list(f) for f in frames]}
+    _save(data, f"Story waiting for {key}")
+    return _drain(key)
 
 
 def share(key: str, slides, ai=True) -> int:
-    """Post each slide as a Story frame, skipping ones already shared. Returns how many went up."""
+    """Turn every carousel slide into a Story frame and share them all, in order."""
     from .ai_image import mark_ai
-    from .instagram import publish_story
-    from .post import _commit_and_push, _public_url, _wait_until_public
+    from .post import _commit_and_push
     from .video import make_story_image
-    done = _load()
-    shared = done.setdefault(key, [])
-    todo = [(i, Path(s)) for i, s in enumerate(slides) if i not in shared]
-    if not todo:
-        print("Every slide is already in the Story.")
-        return 0
     frames = []
-    for i, s in todo:
+    for i, s in enumerate(map(Path, slides)):
         base = s.parent if s.parent.name == "story" else s.parent / "story"
-        frame = make_story_image(s, base / f"frame-{i:02d}.jpg", 
+        frame = make_story_image(s, base / f"frame-{i:02d}.jpg",
                                  label="SEE OUR LATEST POST" if i == len(slides) - 1 else "TAP FOR MORE")
         if ai:
             mark_ai(frame)
-        frames.append((i, frame))
-    _commit_and_push([f for _, f in frames], f"Add Story frames for {key}")
-    count, problem = 0, None
-    for i, frame in frames:
-        url = _public_url(str(frame.relative_to(config.ROOT)))
-        try:
-            _wait_until_public(url)
-            publish_story(image_url=url)
-        except Exception as exc:   # stop here so the slides stay in order
-            problem = f"stopped at slide {i + 1}: {exc}"
-            break
-        shared.append(i)
-        count += 1
-        time.sleep(config.STORY_PAUSE)
-    STORIES_JSON.write_text(json.dumps(done, indent=1))
-    _commit_and_push([STORIES_JSON], f"Shared {count} Story slides for {key}")
-    if problem:
-        raise RuntimeError(f"{count} of {len(frames)} slides shared, {problem}. "
-                           "Run 'Add slides to Story' to add the rest.")
-    return count
+        frames.append(frame)
+    _commit_and_push(frames, f"Add Story frames for {key}")
+    return share_files(key, [(str(f.relative_to(config.ROOT)), "image") for f in frames])
 
 
-def share_group(key: str) -> int:
-    folder = config.ROOT / "docs" / "groups" / key
-    slides = slide_files(folder)
+def share_group(key: str, slides) -> int:
+    """The Story for a group carousel, from exactly the slides that were posted."""
+    slides = [Path(s) for s in slides]
     events = load_all_events()
     out = []
     for s in slides:
         try:
-            out.append(_tap_version(s, folder, events, len(slides)) or s)
+            out.append(_tap_version(s, key, slides, events) or s)
         except Exception as exc:
             print(f"  using the original slide {s.name}: {exc}", file=sys.stderr)
             out.append(s)
-    # Posts made before this feature already have their cover in the Story.
-    if (folder / "story.jpg").exists():
-        done = _load()
-        if key not in done:
-            done[key] = [0]
-            STORIES_JSON.write_text(json.dumps(done, indent=1))
     return share(key, out)
 
 
-def latest_group():
-    """Key (folder name) of the group post published most recently."""
-    from .bundle import group_of
-    best = None
-    for e in load_all_events():
-        kind = group_of(e)
-        if kind and e.is_posted and (config.ROOT / "docs" / "groups" / f"{kind}-{e.date}").is_dir():
-            best = max(best or ("", ""), (e.posted_at, f"{kind}-{e.date}"))
-    return best[1] if best else None
+def catch_up() -> list:
+    """Finish any Story that stopped partway in the last 20 hours. Returns lines for the summary."""
+    notes = []
+    for key, entry in list(_load().get("_waiting", {}).items()):
+        age = datetime.now(config.TZ) - datetime.fromisoformat(entry["at"])
+        if age > timedelta(hours=20):       # the first frames are about to expire: too late
+            data = _load()
+            data["_waiting"].pop(key, None)
+            _save(data, f"Story for {key} is too old to finish")
+            notes.append(f"Story for {key} could not be completed in time.")
+            continue
+        try:
+            notes.append(f"Story for {key} is now complete: all {_drain(key)} shared.")
+        except Exception as exc:
+            notes.append(f"Story for {key}: {exc}")
+    return notes
 
 
 def main():
     from .post import _summary
-    key = latest_group()
-    if not key:
-        _summary("No group post found.\n")
-        return
-    try:
-        n = share_group(key)
-        _summary(f"### Story\n\n{n} slides of {key} added to your Story.\n" if n
-                 else "Every slide of the latest group post is already in the Story.\n")
-    except Exception as exc:
-        print(f"FAILED: {exc}", file=sys.stderr)
-        _summary(f"**Story problem:** {exc}\n")
-        sys.exit(1)
+    notes = catch_up() or ["Every Story already matches its post. Nothing to add."]
+    print("\n".join(notes))
+    _summary("### Story\n\n" + "\n".join(f"- {n}" for n in notes) + "\n")
 
 
 if __name__ == "__main__":

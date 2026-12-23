@@ -690,7 +690,7 @@ def _place(text: str) -> str:
     t = re.sub(r"\([^)]*\)?", "", text or "")
     t = re.sub(r"\b(VIC|Victoria|Australia)\b\.?", "", t, flags=re.I)
     t = re.sub(r"\b\d{4}\b", "", t)
-    return " ".join(t.replace(" ,", ",").split()).strip(" ,-–")
+    return " ".join(t.replace(" ,", ",").split()).strip(" ,-–&")
 
 
 def _area(e: Event) -> str:
@@ -830,3 +830,11 @@ def render_group_cover(title: str, kicker: str, date_text: str, out_path: Path, 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path
+
+
+# --- which design is used -------------------------------------------------------------
+_need = [f for f in ("LilitaOne-Regular.ttf", "Knewave-Regular.ttf", "Baloo2.ttf") if not (FONTS / f).exists()]
+if config.DESIGN == "bright" and _need:
+    print(f"Bright design is off until these are in assets/fonts: {', '.join(_need)}")
+elif config.DESIGN == "bright":
+    from .bright import render_cover, render_event, render_group_cover, render_list  # noqa: E402,F811

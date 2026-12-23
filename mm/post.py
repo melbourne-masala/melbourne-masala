@@ -104,12 +104,12 @@ def _summary(text):
 
 def _post_group(items, dry_run=False) -> bool:
     """Post several same-day items as one carousel: a cover, then one slide per item."""
-    from .bundle import cover_event, date_text, group_of, headline, write_caption as group_caption
+    from .bundle import cover_event, date_text, group_of, headline, post_key, write_caption as group_caption
     from .festive import render_event as festive_event, render_group_cover
     kind = group_of(items[0])
     title, kicker = headline(kind, items)
     when = date_text(kind, items)
-    key = f"{kind}-{items[0].date}"
+    key = post_key(kind, items)
     folder = f"docs/groups/{key}"
     total = len(items) + 1
     print(f"\n=== Group post: {title} ({len(items)} items) ===")
@@ -126,7 +126,7 @@ def _post_group(items, dry_run=False) -> bool:
         return img, cr
 
     # Make every picture first and save them, so a retry never pays for the same one twice.
-    cover = cover_event(kind, items)
+    cover = cover_event(kind, items, key)
     try:
         for ev in [cover, *items]:
             _picture(ev)
@@ -208,7 +208,8 @@ def _post_group(items, dry_run=False) -> bool:
     if config.POST_TO_STORY:   # after the post is recorded, so a Story problem can't cause a re-post
         try:
             from .stories import share_group
-            _summary(f"{share_group(key)} slides shared to the Story.\n")
+            n = share_group(key, [config.ROOT / r for r in rels])
+            _summary(f"Story matches the post: all {n} slides shared.\n")
         except Exception as exc:
             print(f"  Story problem: {exc}", file=sys.stderr)
             _summary(f"Story problem (the post itself is fine): {exc}\n")
@@ -223,6 +224,15 @@ def main():
     ap.add_argument("--limit", type=int, default=config.POSTS_PER_RUN)
     args = ap.parse_args()
 
+    # Finish any Story that stopped partway last time, so it matches its post.
+    if not args.dry_run and config.POST_TO_STORY:
+        try:
+            from .stories import catch_up
+            for note in catch_up():
+                print(note)
+                _summary(f"- {note}\n")
+        except Exception as exc:
+            print(f"  Story catch-up failed: {exc}", file=sys.stderr)
     # Safety alerts first: extreme heat / Total Fire Ban today (morning) or tomorrow (evening).
     try:
         from .alerts import check as safety_check
@@ -390,11 +400,9 @@ def main():
         # The Story is a bonus: a failure here never stops the post.
         if config.POST_TO_STORY and (video_url or story_file):
             try:
-                if video_url:
-                    publish_story(video_url=video_url)
-                else:
-                    story_url = _public_url(f"docs/posts/{e.id}-story.jpg")
-                    publish_story(image_url=story_url)
+                from .stories import share_files
+                share_files(e.id, [(str((reel_file or story_file).relative_to(config.ROOT)), "video")
+                                   if video_url else (f"docs/posts/{e.id}-story.jpg", "image")])
                 print("Shared to Story.")
                 _summary("Shared to Story.\n")
             except Exception as exc:

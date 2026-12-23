@@ -87,6 +87,9 @@ ALERT_DAYS_AHEAD = int(os.environ.get("ALERT_DAYS_AHEAD", "") or 3)
 BUNDLES = os.environ.get("BUNDLES", "yes").strip().lower() not in ("no", "false", "0")
 BUNDLE_MIN = int(os.environ.get("BUNDLE_MIN", "") or 2)
 
+# DESIGN: "bright" (bold headline, brush strokes, colourful chips) or "classic" (Yatra One).
+DESIGN = os.environ.get("DESIGN", "").strip().lower() or "bright"
+STORY_RETRY = 30  # seconds to wait before trying a failed Story frame again
 STORY_PAUSE = 3   # seconds between Story frames, keeps them in order
 
 # --- Posting rules ---------------------------------------------------------

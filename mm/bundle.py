@@ -63,7 +63,16 @@ def date_text(kind, items):
     return day
 
 
-def cover_event(kind, items):
+def post_key(kind, items):
+    """Folder name for this carousel. A second carousel for the same day gets its own (-2, -3...)."""
+    from .events import load_all_events
+    base = f"{kind}-{items[0].date}"
+    posts = {e.ig_media_id or e.posted_at for e in load_all_events()
+             if e.is_posted and e.date == items[0].date and group_of(e) == kind}
+    return base if not posts else f"{base}-{len(posts) + 1}"
+
+
+def cover_event(kind, items, key=""):
     title, _ = headline(kind, items)
     names = "; ".join(e.title for e in items)
     scene = {"deal": "Cover of a carousel of several sales. One generous, styled arrangement mixing "
@@ -72,7 +81,7 @@ def cover_event(kind, items):
                       "a festive Indian movie-night mood; no posters with words.",
              "event": "Picture idea: a lively Melbourne evening with colourful lights and people "
                       "enjoying themselves."}[kind]
-    return Event(id=f"group-{kind}-{items[0].date}", category={"deal": "deal", "movie": "movie"}.get(kind, "other"),
+    return Event(id=f"group-{key or kind + '-' + items[0].date}", category={"deal": "deal", "movie": "movie"}.get(kind, "other"),
                  title=f"{title} in Melbourne", date=items[0].date, venue="Melbourne", details=scene)
 
 

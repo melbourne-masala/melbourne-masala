@@ -43,10 +43,14 @@ Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
   comedy = warm theatre or laneway evening; cricket/AFL = stadium buzz.
 - matches the date: Melbourne seasons are reversed (Dec-Feb summer, long golden
   evenings; Jun-Aug winter). Christmas/New Year/Diwali/Holi touches only when they fit.
-- has warm golden-hour (or festive night) light, vivid but natural colours, and a
-  soft glowing pastel sky (lavender, rose, peach) filling the TOP 40% of the frame
-  with nothing busy there; the main scene sits in the lower 60%.
-- shows people only from behind or at a distance, no recognisable faces, no
+- is bright, cheerful and inviting, with vivid, rich colours: a sunny blue sky with a few
+  soft clouds for daytime events, glowing festive lights for evening ones. Add fresh colour,
+  such as flowers, trees in bloom, bunting or lanterns, where it suits the place.
+- keeps the TOP 35% as open sky or a simple backdrop (a headline panel covers it), puts the
+  main scene in the MIDDLE, and keeps the BOTTOM 20% simple (path, grass, floor), because
+  coloured labels cover it.
+- where people fit, shows families or friends of the Indian community enjoying themselves,
+  only from behind or at a distance, no recognisable faces, no
   celebrities or performers by name, no brand names.
 - ends with: "No text, no letters, no logos, no signs with words, no watermarks."
 
