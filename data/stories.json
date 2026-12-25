@@ -11,18 +11,8 @@
   8,
   9
  ],
- "_waiting": {
-  "alert-heads-up-2026-12-29": {
-   "at": "2026-12-26T10:16+11:00",
-   "total": 1,
-   "frames": [
-    [
-     "docs/posts/alert-heads-up-2026-12-29-story.jpg",
-     "image"
-    ]
-   ]
-  }
- },
+ "_waiting": {},
  "ig-18172902607472754-0": 1,
- "weekend-2026-12-25": 10
+ "weekend-2026-12-25": 10,
+ "alert-heads-up-2026-12-29": 1
 }
