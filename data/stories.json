@@ -11,6 +11,53 @@
   8,
   9
  ],
- "_waiting": {},
+ "_waiting": {
+  "weekend-2026-12-25": {
+   "at": "2026-12-25T16:37+11:00",
+   "total": 10,
+   "frames": [
+    [
+     "docs/weekend/2026-12-25/story/frame-00.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-01.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-02.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-03.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-04.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-05.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-06.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-07.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-08.jpg",
+     "image"
+    ],
+    [
+     "docs/weekend/2026-12-25/story/frame-09.jpg",
+     "image"
+    ]
+   ]
+  }
+ },
  "ig-18172902607472754-0": 1
 }
