@@ -23,7 +23,7 @@ from PIL import Image
 from . import config
 from .bold import render_cover, render_event
 from .captions import add_follow, write_weekend_caption
-from .events import Event, load_all_events, today_melbourne
+from .events import POSTED_CSV, Event, load_all_events, load_events, today_melbourne
 from .instagram import publish_carousel, publish_photo, publish_reel, publish_story
 from .photos import background_for, mark_used
 from .post import _commit_and_push, _public_url, _summary, _video_urls, _wait_until_public
@@ -55,6 +55,10 @@ def weekend_events(events, fri, sun, today=None):
     picked = [e for e in events
               if e.for_weekend and e.event_date and e.category not in ("deal", "info")
               and e.event_date <= sun and (e.last_date or e.event_date) >= start]
+    # Long-running things (exhibitions, seasons) already posted in an earlier week would fill the
+    # slides again with the same pictures: keep the space for new events.
+    done = {e.id for e in load_events(POSTED_CSV)}
+    picked = [e for e in picked if e.event_date >= fri or not (e.is_posted or e.id in done)]
     # Events that finish on the day the roundup goes out are least useful: they go last.
     picked.sort(key=lambda e: ((e.last_date or e.event_date) <= today, e.event_date, e.title.lower()))
     chosen = picked[:MAX_EVENTS]
