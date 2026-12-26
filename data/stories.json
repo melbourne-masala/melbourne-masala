@@ -11,53 +11,11 @@
   8,
   9
  ],
- "_waiting": {
-  "event-2026-12-26-2": {
-   "at": "2026-12-26T13:39+11:00",
-   "total": 9,
-   "frames": [
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-00.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-01.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-02.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-03.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-04.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-05.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-06.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-07.jpg",
-     "image"
-    ],
-    [
-     "docs/groups/event-2026-12-26-2/story/frame-08.jpg",
-     "image"
-    ]
-   ]
-  }
- },
+ "_waiting": {},
  "ig-18172902607472754-0": 1,
  "weekend-2026-12-25": 10,
  "alert-heads-up-2026-12-29": 1,
  "bd-xmas-square-2026": 1,
- "notice-westgate-2026-12-26": 1
+ "notice-westgate-2026-12-26": 1,
+ "event-2026-12-26-2": 9
 }
