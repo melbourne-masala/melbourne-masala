@@ -11,19 +11,9 @@
   8,
   9
  ],
- "_waiting": {
-  "bd-xmas-square-2026": {
-   "at": "2026-12-26T13:25+11:00",
-   "total": 1,
-   "frames": [
-    [
-     "docs/posts/bd-xmas-square-2026-story.jpg",
-     "image"
-    ]
-   ]
-  }
- },
+ "_waiting": {},
  "ig-18172902607472754-0": 1,
  "weekend-2026-12-25": 10,
- "alert-heads-up-2026-12-29": 1
+ "alert-heads-up-2026-12-29": 1,
+ "bd-xmas-square-2026": 1
 }
