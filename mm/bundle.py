@@ -4,11 +4,14 @@
 - deals / sales on the same start date -> one "Sales" carousel
 - Indian movies released on the same date -> one "New desi movies" carousel
 - events on the same weekday (Mon-Thu) -> one "What's on" carousel
-  (Fri-Sun events already go in the Thursday weekend carousel)
+  (Fri-Sun events go in the Thursday weekend carousel; ones added after it is posted
+  get their own carousel)
 Community notices and safety alerts are never grouped. At most 9 items (Instagram's
 limit is 10 pictures, one of them the cover). BUNDLE_MIN (default 2) sets how many
 items it takes to group them; BUNDLES = no switches grouping off."""
+import json
 import sys
+from datetime import timedelta
 
 from . import config
 from .events import Event
@@ -27,6 +30,16 @@ def group_of(e: Event):
     return "event"
 
 
+def weekend_posted(day) -> bool:
+    """Has the weekend carousel covering this Friday-Sunday already been posted?"""
+    friday = day - timedelta(days=day.weekday() - 4)
+    try:
+        done = json.loads((config.ROOT / "data" / "weekends.json").read_text())
+    except (FileNotFoundError, ValueError):
+        return False
+    return bool(done.get(friday.isoformat(), {}).get("media_id"))
+
+
 def find_bundle(ready):
     """If the next item to post has same-day siblings of its kind, return them all."""
     if not config.BUNDLES or not ready:
@@ -35,7 +48,9 @@ def find_bundle(ready):
     g = group_of(first)
     if not g or not first.event_date:
         return None
-    if g == "event" and first.event_date.weekday() >= 4:   # Fri-Sun: weekend carousel
+    # Fri-Sun events belong to the weekend carousel. Once that is out, extra ones for the same
+    # day are grouped into a carousel of their own.
+    if g == "event" and first.event_date.weekday() >= 4 and not weekend_posted(first.event_date):
         return None
     items = [e for e in ready if group_of(e) == g and e.date == first.date]
     return items[:MAX_ITEMS] if len(items) >= max(2, config.BUNDLE_MIN) else None
@@ -49,6 +64,8 @@ def headline(kind, items):
         return f"{len(items)} Sales & Deals", "Deal alert"
     if kind == "movie":
         return "New Desi Movies", "Desi cinema"
+    if (d.month, d.day) == (12, 26):
+        return "Boxing Day Guide", "What's on"
     return f"What's On {d.strftime('%a %-d %b')}", "What's on"
 
 
