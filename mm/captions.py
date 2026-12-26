@@ -35,6 +35,11 @@ so check the terms before you go. Pictures are illustrative."
 - For a MOVIE: film name, language, release date and cinemas; no plot spoilers.
 - For a COMMUNITY NOTICE (info): calm, clear and factual: what, who it is for, when, \
 where and what to bring or do. No hype and no emoji in the first line.
+- For a TRANSPORT or TRAFFIC notice (also info): first say which road, bridge or line, and \
+from when to when. Then the closures and expected delays, then "What you can do:" with 3 to 5 \
+short tips, one per line (another route or transport named in the facts, allow extra time, \
+check the Transport Victoria website before you leave). Never invent a detour, a delay or a \
+replacement service.
 - Keep the whole caption under 1,500 characters.
 - Output the caption only, nothing before or after it."""
 

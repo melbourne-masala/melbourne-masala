@@ -28,8 +28,8 @@ AI_DIR = config.ROOT / "docs" / "ai"
 API = "https://api.openai.com/v1/images/generations"
 
 SCENE_RULES = """You write prompts for an AI image model. The picture is the background of
-an Instagram post for Melbourne Masala, a page about events for the Indian community
-in Melbourne, Australia. Our headline, date ribbon and an info strip are added on top
+an Instagram post for Melbourne Masala, a page about what's on in Melbourne, Australia,
+run by the Indian community and followed by Melburnians of every background. Our headline, date ribbon and an info strip are added on top
 afterwards, so the picture itself must contain NO text.
 
 Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
@@ -49,9 +49,21 @@ Write ONE prompt (90-150 words) for a photorealistic, portrait (4:5) photo that:
 - keeps the TOP 35% as open sky or a simple backdrop (a headline panel covers it), puts the
   main scene in the MIDDLE, and keeps the BOTTOM 20% simple (path, grass, floor), because
   coloured labels cover it.
-- where people fit, shows families or friends of the Indian community enjoying themselves,
-  only from behind or at a distance, no recognisable faces, no
-  celebrities or performers by name, no brand names.
+- where people fit, shows modern multicultural Melbourne: a natural mix of Aussies and
+  people of many backgrounds enjoying it together. Name the mix in the prompt, e.g. white
+  Australian, Indian and South Asian, East and South-East Asian, African, Middle Eastern
+  and Pacific Islander people, of different ages, as friends, couples and families, all
+  treated as equals. No one group makes up more than about a third of the people. Vary who
+  is in front from one picture to the next.
+- dresses people in everyday Melbourne clothes that suit the season and the event (summer
+  dresses, shorts, T-shirts, jackets, team colours). Saris, kurtas, lehengas and turbans
+  belong only in Indian cultural events (Bollywood, bhangra, garba, Diwali, Holi, temple).
+  For those, many guests are Indian, and friends from other backgrounds join in.
+- shows people only from behind or at a distance, no recognisable faces, no celebrities or
+  performers by name, no brand names.
+- for a transport or traffic notice: shows the road, bridge, station, train or tram clearly
+  and calmly, with queues of traffic or orange cones if they fit; no accident, no
+  emergency, no distress, and few or no people.
 - ends with: "No text, no letters, no logos, no signs with words, no watermarks."
 
 Reply with the prompt only."""
@@ -137,9 +149,10 @@ def scene_prompt(e: Event) -> str:
                 "Clean plain light backdrop in the top 35%, simple surface in the bottom 20%. No city "
                 "skyline, no people. No text, no letters, no numbers, no logos, no price tags, no watermarks.")
     place = e.venue.split(",")[-1].strip() if e.venue else "Melbourne city"
-    return (f"Photorealistic portrait photo in Melbourne, Australia, near {place}, for an Indian "
-            f"community event: {e.title}. Warm golden-hour light, festive and colourful, people "
-            "seen from behind at a distance, soft glowing pastel lavender and peach sky filling the "
+    return (f"Photorealistic portrait photo in Melbourne, Australia, near {place}, "
+            f"for: {e.title}. Warm golden-hour light, cheerful and colourful, a natural mix of "
+            "Melburnians of many backgrounds (white Australian, Indian, East Asian, African, Middle "
+            "Eastern) in everyday clothes, seen from behind at a distance, soft glowing pastel lavender and peach sky filling the "
             "top 40% of the frame, main scene in the lower 60%. No text, no letters, no logos, "
             "no signs with words, no watermarks.")
 

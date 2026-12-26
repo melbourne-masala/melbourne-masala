@@ -35,8 +35,19 @@ and exclusions; title = short, product first, max 45 characters (e.g. "Infinity 
 3. INDIAN MOVIE RELEASES in Melbourne cinemas (category "movie"): date = release date, \
 venue = the cinema or chain.
 4. IMPORTANT COMMUNITY NOTICES for Indians in Victoria (category "info"): Indian consulate \
-camps and passport, OCI or visa notices, festival-day temple timings, and safety or \
-transport changes for a big community event. date = the day it applies.
+camps and passport, OCI or visa notices, festival-day temple timings, and safety \
+changes for a big community event. date = the day it applies.
+5. TRANSPORT AND TRAFFIC NOTICES for Melbourne and Victoria (category "info"), only ones that \
+affect a lot of people: freeway, bridge or tunnel closures and expected delays; main roads or \
+city streets closed for a day or more; buses replacing trains; tram lines not running; free \
+or extra public transport; road closures for big events (New Year's Eve, the Grand Final, \
+marathons, festivals). date = the first day, end_date = the last day, time = the start and \
+finish times, venue = the road or line and the suburbs, price = "", title = the place first \
+and max 45 characters (e.g. "West Gate Bridge: Lane Closures"), details = what is closed, the \
+expected delay and the official alternative, only if stated. Skip minor works: parking, \
+footpaths, noise, single local streets, and short overnight lane closures. If a page lists \
+many, give the 8 that affect the most people. If a transport page shows dates with no year \
+and nothing else on it makes the year clear, skip that item.
 
 Rules:
 - Only use facts that are clearly stated. Never guess a date, time, price or venue: \
@@ -64,10 +75,12 @@ CONTENT ({source}):
 
 def _parse(text: str):
     m = re.search(r"\[.*\]", text, re.S)
-    if not m:
+    cut = text[text.find("["):text.rfind("}") + 1] + "]" if "[" in text and "}" in text else ""
+    raw = m.group(0) if m else cut      # an answer that was cut off keeps its complete items
+    if not raw:
         return []
     try:
-        items = json.loads(m.group(0))
+        items = json.loads(raw)
     except json.JSONDecodeError:
         return []
     out = []
@@ -107,7 +120,7 @@ def extract_events(content: str, source: str, posted_on: str = "",
     blocks.append({"type": "text", "text": prompt})
     try:
         client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
-        msg = client.messages.create(model=config.CLAUDE_MODEL, max_tokens=2000,
+        msg = client.messages.create(model=config.CLAUDE_MODEL, max_tokens=5000,
                                      messages=[{"role": "user", "content": blocks}])
         text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
     except Exception as exc:

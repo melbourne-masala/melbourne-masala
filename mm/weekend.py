@@ -77,7 +77,7 @@ def _save_posted(key, **fields):
 
 def _cover_event(key):
     return Event(id=f"weekend-{key}", category="welcome",
-                 title="This weekend in Melbourne: what's on for the Indian community",
+                 title="This weekend in Melbourne: what's on",
                  venue="Melbourne CBD", date=key if key[:4].isdigit() else "",
                  photo="Melbourne skyline sunset",
                  details="Weekend guide cover: a lively, colourful Melbourne city scene.")

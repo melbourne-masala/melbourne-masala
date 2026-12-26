@@ -212,6 +212,24 @@ def _overlap(a: Event, b: Event) -> bool:
     return a.event_date <= (b.last_date or b.event_date) and b.event_date <= (a.last_date or a.event_date)
 
 
+_NOTICE_WORDS = set("the freeway and for from with until road roads street closure closures closed close lane lanes "
+                    "delay delays delayed works work min minute minutes major line lines train trains tram trams bus "
+                    "buses replace replaces replacing between melbourne traffic heads avoid free public transport "
+                    "extreme heat total fire ban "
+                    "new year years eve".split())
+
+
+def _same_place(a: str, b: str):
+    """Are two notices about the same road, bridge or line? True / False, or None if the
+    titles name no place."""
+    import re
+    x, y = [{w for w in re.findall(r"[a-z]{3,}", t.lower()) if w not in _NOTICE_WORDS} for t in (a, b)]
+    if not x or not y:
+        return None
+    both = x & y
+    return len(both) >= 2 or both == x or both == y
+
+
 def find_duplicate(new: Event, existing):
     """The existing item that is the same event or sale, or None:
     same date and a very similar title, or (for deals) the same street address on
@@ -228,6 +246,12 @@ def find_duplicate(new: Event, existing):
         if e.date != new.date or not e.date:
             continue
         b = _norm(e.title)
+        if new.category == e.category == "info":     # e.g. two train lines with similar titles
+            same = _same_place(new.title, e.title)
+            if same or a == b:
+                return e
+            if same is False:
+                continue
         if a and b and (a in b or b in a or SequenceMatcher(None, a, b).ratio() > 0.75):
             return e
     return None
@@ -252,12 +276,15 @@ def today_melbourne() -> date:
 
 def ready_to_post(events, today=None):
     """Approved, not yet posted, not in the past, within the posting window.
-    Undated posts (like the welcome post) go first, then soonest events."""
+    Undated posts (like the welcome post) go first, then soonest events.
+    Anything already in the posted archive is skipped, so uploading an older copy of
+    events.csv can never post the same thing twice."""
     today = today or today_melbourne()
+    done = {e.id for e in load_events(POSTED_CSV)}
     horizon = today + timedelta(days=config.POST_WINDOW_DAYS)
     ready = []
     for e in events:
-        if not e.is_approved or e.is_posted:
+        if not e.is_approved or e.is_posted or e.id in done:
             continue
         d, last = e.event_date, e.last_date
         if d is not None and ((last or d) < today or (d > horizon and not e.post_now)):

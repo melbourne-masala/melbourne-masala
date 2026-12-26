@@ -433,7 +433,8 @@ def render_event(e: Event, out_path: Path, photo, credit=None, why=None, counter
         items.append(("clock", e.time))
     price = F._short_price(e)
     if e.category == "info":
-        items.append(("star", "Stay safe: see caption"))
+        items.append(("star", "Stay safe: see caption" if e.id.startswith("alert-")
+                      else "Plan ahead: see caption"))
     elif price and len(price) <= 34 and e.category != "deal":
         items.append(("ticket", price))
     else:
