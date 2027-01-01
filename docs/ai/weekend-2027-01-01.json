@@ -1,0 +1,6 @@
+{
+  "event": "This weekend in Melbourne: what's on",
+  "model": "gpt-image-2.6-sunburst",
+  "prompt": "Photorealistic portrait 4:5 photograph of the \"Paris end\" of Collins Street in Melbourne's CBD at about 5pm on a warm, sunny summer Friday, shot at eye level from the footpath, looking along the street in golden afternoon light. The top 35% is open, vivid cobalt-blue sky with a few soft white clouds above the rooftops. In the middle, a green-and-yellow tram glides past elegant heritage facades and lush plane trees in full leaf. Strings of colourful bunting and flower baskets hang from the verandahs. A relaxed crowd, seen from behind or at a distance, strolls and chats in summer dresses, shorts, T-shirts and sunhats, carrying iced coffees and shopping bags. The mix is white Australian, Indian, East and South-East Asian, African, Middle Eastern and Pacific Islander friends, couples and families of all ages, with no group more than a third. The bottom 20% is plain, clean paving. Bright, cheerful, vivid colours. No text, no letters, no logos, no signs with words, no watermarks.\n\nIMPORTANT: the picture contains no signs, banners, posters or labels, and no words, letters, numbers, prices, percentages, logos or watermarks anywhere.",
+  "made": "2027-01-01T15:07:08+11:00"
+}
